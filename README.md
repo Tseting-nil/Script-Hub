@@ -7,6 +7,7 @@
 | **Havoc** | [Play Game](https://www.roblox.com/games/13927562399) | [閱讀說明](Havoc/Havoc.md) | [Read Docs](Havoc/Havoc_en.md) |
 | **Deadline** | [Play Game](https://www.roblox.com/games/12144402492) | [閱讀說明](Deadline/Deadline.md) | [Read Docs](Deadline/Deadline_en.md) |
 | **TTK** | [Play Game](https://www.roblox.com/games/120189115846709) | [閱讀說明](TTK/TTK.md) | [Read Docs](TTK/TTK_en.md) |
+| **Immortal Palm Cultivation Simulator** | [Play Game](https://www.roblox.com/games/104226630672378) | [閱讀說明](Immortal%20Palm%20Cultivation%20Simulator/Immortal%20Palm%20Cultivation%20Simulator.md) | [Read Docs](Immortal%20Palm%20Cultivation%20Simulator/Immortal%20Palm%20Cultivation%20Simulator_en.md) |
 
 ## 快速開始 (Quick Start)
 

@@ -8,6 +8,7 @@
 | **Deadline** | [Play Game](https://www.roblox.com/games/12144402492) | [閱讀說明](Deadline/Deadline.md) | [Read Docs](Deadline/Deadline_en.md) |
 | **TTK** | [Play Game](https://www.roblox.com/games/120189115846709) | [閱讀說明](TTK/TTK.md) | [Read Docs](TTK/TTK_en.md) |
 | **Immortal Palm Cultivation Simulator** | [Play Game](https://www.roblox.com/games/104226630672378) | [閱讀說明](Immortal%20Palm%20Cultivation%20Simulator/Immortal%20Palm%20Cultivation%20Simulator.md) | [Read Docs](Immortal%20Palm%20Cultivation%20Simulator/Immortal%20Palm%20Cultivation%20Simulator_en.md) |
+| **Zombie Ops (Z日行動)** | [Play Game](https://www.roblox.com/games/137591092988284) | [閱讀說明](Zombie%20Ops/Zombie%20Ops.md) | [Read Docs](Zombie%20Ops/Zombie%20Ops_en.md) |
 
 ## 快速開始 (Quick Start)
 

@@ -21,6 +21,29 @@ if typeof(gethui) ~= "function" then return end
 local _okHui, _hui = pcall(function() return gethui() end)
 if not _okHui or not _hui then return end
 
+-- 傳送佇列：大廳 → 任務傳送後自動重新執行 keysystem（再由它載入任務腳本）
+-- 與 ZombieOps.lua 共用同一個旗標 _ZO_TPQueued：先清空佇列再排入，
+-- 不論由任務腳本轉載或單獨執行本腳本，同一 session 佇列裡都只會有一筆
+do
+    local TP_CODE = "loadstring(game:HttpGet('https://raw.githubusercontent.com/Tseting-nil/Script-Hub/refs/heads/main/keysystem.lua'))()"
+    local queueFn = queue_on_teleport or queueonteleport
+        or (type(syn) == "table" and syn.queue_on_teleport)
+        or (type(fluxus) == "table" and fluxus.queue_on_teleport)
+    local clearFn = clear_teleport_queue or clearteleportqueue
+        or (type(syn) == "table" and syn.clear_teleport_queue)
+    local env = getgenv()
+    if typeof(queueFn) == "function" then
+        if typeof(clearFn) == "function" then
+            pcall(clearFn)
+            env._ZO_TPQueued = nil
+        end
+        if not env._ZO_TPQueued then
+            local ok = pcall(queueFn, TP_CODE)
+            if ok then env._ZO_TPQueued = true end
+        end
+    end
+end
+
 local SENKO_URL = "https://raw.githubusercontent.com/Tseting-nil/senko-ui/main/SenkoUI.lua"
 local okUi, SenkoUI = pcall(function()
     local fn = loadstring(game:HttpGet(SENKO_URL))

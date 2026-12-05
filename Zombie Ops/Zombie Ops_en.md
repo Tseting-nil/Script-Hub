@@ -98,6 +98,9 @@ A separate tab. Fires by driving the game's own auto-fire flag; fire rate and am
 * **Virtual Crosshair**: Draws a dot at the real crosshair position (the projection of the game's aim ray); adjustable size and color.
 * **No Recoil**: Replaces the camera controller's recoil and shake functions; no more camera kick or shake.
 * **No Spread**: Zeroes the current weapon's spread values (local only); original values are restored on weapon switch.
+* **Shotgun Pellet Focus**: Zeroes the shotgun pellet spread and the random center offset so every pellet hits the same point at the crosshair; with silent aim every pellet goes straight to the target (local only, restored on weapon switch). Whether the server checks the spread pattern is untested.
+* **Fire While Sprinting**: On by default. The game normally blocks firing while sprinting; this resets the sprint blend to 0 every frame so you can fire at full sprint speed (manual and auto fire). Whether the server checks for firing while sprinting is untested.
+* **Auto Revive Teammates**: When a downed teammate's revive prompt is in range, holds it for the full revive time (uses the game's prompt hold, never instant); releases when the teammate leaves range, you go down, or the revive completes. Does not move your character; walk to the teammate yourself. Never uses the paid self-revive.
 
 ---
 
@@ -108,7 +111,7 @@ A separate tab. Fires by driving the game's own auto-fire flag; fire rate and am
   * Opacity.
   * Tracer Origin: Top Center, Screen Center, Bottom Center.
 * **Colors**: Zombie color, visible (shootable) color.
-* **Focus Guard**: Global protection. Pauses the camera aimbot, silent aim, auto fire and auto reload while the ESC menu is open, chat is focused, the game frees the mouse, or the window loses focus.
+* **Focus Guard**: Global protection. Pauses the camera aimbot, silent aim, auto fire, auto reload and auto revive while the ESC menu is open, chat is focused, the game frees the mouse, or the window loses focus.
 * **Language**: Switch between Traditional Chinese and English with immediate UI reload.
 * **Auto-detect Language**: Reads `Tsetingnil_script/keysystem.json` at startup.
 * **Configuration**:

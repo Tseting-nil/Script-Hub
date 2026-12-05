@@ -6,8 +6,10 @@ This document lists all features and settings of the two Zombie Ops scripts:
 * `ZombieOpsLobby.lua`: for the lobby. Auto training, auto rebirth, auto reward claiming, auto crate opening and Gauntlet auto start.
 
 > [!NOTE]
-> * Each script detects where it is running: running the mission script in the lobby loads the lobby script instead, and the mission script does not load without the zombie renderer module.
-> * The next load is queued automatically on teleport (lobby ↔ mission), so you don't need to run it by hand every time.
+> * Gauntlet and other missions now start inside the same lobby server, and ending or leaving switches back to the lobby in place, with no teleport.
+> * Running the mission script in the lobby also loads the lobby script, and the mission script stays loaded, taking over ESP, aimbot, farming and the rest once a run starts.
+> * The scene is detected from its contents (`ZY_Mission` / `ZY_Phase` / shop counter), not only the PlaceId.
+> * When a teleport does happen (for example into another mission place), the next load is queued automatically.
 > * The UI toggle key is **Right Shift**.
 
 ---
@@ -125,12 +127,11 @@ Fires by driving the game's own autoFire flag; fire rate and ammo are handled by
 * **Show FOV**: draws the auto fire range circle centered on the real crosshair.
 * **FOV radius**: 30 - 600 px.
 * **360° all around**: disables the FOV, so targets behind you and off screen can be picked.
-* **Human-like turning**: off by default. When the target is not in front of you, the camera turns toward it at a human pace instead of snapping:
-  * A reaction delay of about 0.08 - 0.18 s on a new target, gradual acceleration (top speed in about 0.2 s), slowing down near the target, and a slightly curved path on long turns.
-  * `Auto aim` mode: fires once aligned (within 3°).
-  * `Silent aim` mode: normally the camera stays still; with this on it first turns to roughly face the target (within 15°) before firing.
-  * Not used in `Crosshair` mode.
-  * Pairs well with 360° all around: targets behind you are turned to before shooting.
+* **Human-like turning**: off by default, **only active when Fire mode is Silent aim**. Purely cosmetic, so you look like a real player turning around:
+  * The camera turns toward the current target at a human pace: a reaction delay of about 0.08 - 0.18 s on a new target, gradual acceleration (top speed in about 0.2 s), slowing down near the target, and a slightly curved path on long turns.
+  * It only turns toward the rough middle of the target's body and stops within 4°, without aiming precisely.
+  * **Asynchronous**: firing never waits for the turn; silent aim still steers the bullets.
+  * It does not turn while the camera aimbot is active (the aimbot takes priority).
 * **Max turn speed**: 60 - 720 deg/s (default 240).
 * **Target distance**: 30 - 600 m.
 
@@ -243,7 +244,7 @@ When a mission / raid / gauntlet ends and the results screen shows the REPLAY bu
 * With a party it leaves once everyone pressed or after 12 s; on failure it retries every 4 s, up to 3 times.
 
 ### Gauntlet Farm (THE GAUNTLET)
-Once the target wave is held, sends LEAVE during the break between waves (credits are paid per held wave and kept when leaving early). Back in the lobby a confirm window appears and the next run starts when the countdown ends.
+Once the target wave is held, sends LEAVE during the break between waves (credits are paid per held wave and kept when leaving early). Back in the lobby the lobby script shows a confirm window and the next run starts when the countdown ends (every time you return to the lobby, not only the first).
 * **Enable Gauntlet farm**.
 * **Restart via**: Solo (PLAY SOLO) or Matchmaking (JOIN QUEUE).
 * **Target wave**: 5 - 150 (default 30); leave and restart once held.
@@ -254,7 +255,7 @@ Once the target wave is held, sends LEAVE during the break between waves (credit
 * **CONTINUE delay**: 2 - 15 s (default 3 s).
 * **Lobby confirm countdown**: 3 - 60 s (default 10 s); the run starts automatically when it ends.
 * **Flow details**:
-  * Pressing Cancel in the confirm window turns the farm off and loads the lobby script.
+  * Pressing Cancel in the confirm window turns the farm off, so it no longer auto starts in the lobby.
   * If you die, the results screen REPLAY restarts directly (no HQ trip).
   * REPLAY is not available mid-run, so restarting early always goes through HQ.
   * Farm settings are stored separately in `Tsetingnil_script/ZombieOps/gauntlet.json` (per player UserId) and shared with the lobby script.
@@ -307,7 +308,7 @@ The UI uses Dear-ReGui with 3 tabs: Main, Box, Set.
 
 ### Gauntlet Farm (THE GAUNTLET)
 Shares the same `gauntlet.json` settings with the mission script.
-* **Start the next run when back in the lobby**: when you return from a mission, a confirm window appears and the run starts when the countdown ends.
+* **Start the next run when back in the lobby**: every time you return to the lobby (`ZY_Phase` back to Lobby) it re-reads the farm settings and shows a confirm window, and the run starts when the countdown ends; if nothing happens it resends every 25 s, up to 5 times. Nothing is sent while a run is in progress.
 * **Start via**: Solo (PLAY SOLO) or Matchmaking (JOIN QUEUE).
 * **Target wave**: 5 - 150 (default 30); the mission side leaves once it is held.
 * **Confirm countdown**: 3 - 60 s (default 10 s).

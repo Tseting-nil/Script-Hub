@@ -247,9 +247,13 @@ When a mission / raid / gauntlet ends and the results screen shows the REPLAY bu
 Once the target wave is held, sends LEAVE during the break between waves (credits are paid per held wave and kept when leaving early). Back in the lobby the lobby script shows a confirm window and the next run starts when the countdown ends (every time you return to the lobby, not only the first).
 * **Enable Gauntlet farm**.
 * **Restart via**: Solo (PLAY SOLO) or Matchmaking (JOIN QUEUE).
-* **Target wave**: 5 - 150 (default 30); leave and restart once held.
+* **Target wave**: 5 - 150 in steps of 5 (default 30); leave and restart once held.
+  * Only waves 5, 10, 20, 30, 40… drop rewards; non-reward waves such as 15 and 25 leave right after the target is held, without waiting for crates.
   * Reference (game config): vault crate chance 7% at wave 20, 15% at 30, 20% at 40, 26% at 50; holding wave 30 gives a daily 15% chance of a Mythic crate.
-* **Collect dropped crates before leaving**: on by default. Boss crates (one per operator) and special zombie drops only count once you walk over them. After the target wave is held it waits 4 s for crates to land, walks to each one (pathfinding beyond 5 m; also during breaks), and only leaves once all are taken. Crates that go straight to your inventory need no pickup.
+* **Collect dropped crates before leaving**: on by default. Boss crates (one per operator) and special zombie drops only count once you walk over them.
+  * Heads for a crate's landing spot as soon as it appears, without waiting for it to land or for a break (collects in any phase).
+  * Walks straight within 14 m and only uses the pathfinding module beyond that.
+  * On a reward target wave it waits 4 s for crates to spawn and only leaves once all are taken; crates that go straight to your inventory need no pickup.
 * **Max crate wait**: 15 - 180 s (default 60 s); leaves anyway after that.
 * **Auto CONTINUE at rest stops**: on by default. Every 10 waves TAKE A BREATHER waits until someone presses CONTINUE; an AFK run would stall there.
 * **CONTINUE delay**: 2 - 15 s (default 3 s).
@@ -310,7 +314,7 @@ The UI uses Dear-ReGui with 3 tabs: Main, Box, Set.
 Shares the same `gauntlet.json` settings with the mission script.
 * **Start the next run when back in the lobby**: every time you return to the lobby (`ZY_Phase` back to Lobby) it re-reads the farm settings and shows a confirm window, and the run starts when the countdown ends; if nothing happens it resends every 25 s, up to 5 times. Nothing is sent while a run is in progress.
 * **Start via**: Solo (PLAY SOLO) or Matchmaking (JOIN QUEUE).
-* **Target wave**: 5 - 150 (default 30); the mission side leaves once it is held.
+* **Target wave**: 5 - 150 in steps of 5 (default 30); the mission side leaves once it is held.
 * **Confirm countdown**: 3 - 60 s (default 10 s).
 * Pressing Cancel in the confirm window turns the farm off, so it no longer auto starts in the lobby.
 

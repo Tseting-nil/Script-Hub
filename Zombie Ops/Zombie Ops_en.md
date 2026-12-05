@@ -29,6 +29,13 @@ Zombies are rendered on the client from server snapshots. The ESP reads the game
   * Glass and other objects bullets pass through are not treated as cover.
 * **Ally Filter**: Your own allied zombies (Thralls) are excluded automatically.
 
+### Leaderboard
+A custom leaderboard on the right side of the screen, reading each player's server-synced attributes live. Display only, sends no packets.
+* **Show leaderboard**: On by default; shown centered on the right edge.
+* **Columns**: rank, player name, damage (abbreviated, e.g. 294.2K / 1.2M), kills. Your own row is highlighted amber.
+* **Sort by**: Damage (default) or Kills.
+* **Rows shown**: 1–12.
+
 ---
 
 ## 2. Aimbot (Camera Aimbot)
@@ -47,7 +54,7 @@ Turns the camera with simulated mouse movement, so the fire direction always mat
 * **Show Aimbot FOV Circle**: Circle centered on the **real crosshair position**.
 * **Aimbot FOV Radius**: 30 - 600 px.
 * **Aimbot Max Distance**: 30 - 600 m.
-* **Wall Check**: Skip targets behind cover.
+* **Wall Check**: On by default; skips targets behind cover. Auto Fire in *Auto aim* and *Crosshair* mode also follows this setting.
 
 ---
 
@@ -62,7 +69,7 @@ Redirects bullets as they are fired without moving the camera, and rewrites the 
 * **Show Silent Aim FOV**: Draw the range circle.
 * **Silent Aim FOV Radius**: 30 - 600 px.
 * **Silent Aim Max Distance**: 30 - 800 m (also limited by weapon range).
-* **Wall Check**: Only redirect toward exposed parts.
+* **Wall Check**: On by default; skips targets behind cover and only redirects toward exposed parts. Auto Fire in *Silent aim* mode also follows this setting.
 
 > [!WARNING]
 > Whether the server compares the fire packet with bullet hit positions has not been tested. Medium-high risk; use at your own discretion.
@@ -88,7 +95,7 @@ A separate tab. Fires by driving the game's own auto-fire flag; fire rate and am
 * **Fire Delay**: 0 - 300 ms between seeing a target and firing.
 * **Spawn Guard**: 0 - 3 s (default 0.2 s). Newly spawned zombies are ignored for this long; zombies still rising from the ground are always excluded.
 * **Built-in Safety Checks**:
-  * Always performs a strict wall check, and the target must stay visible for a short moment, so it never fires on a single-frame line of sight at spawn.
+  * The wall check follows the tab of the selected fire mode (Auto aim / Crosshair → Aimbot tab, Silent aim → Silent Aim tab); with Peek Shot on, targets for which a valid offset origin exists also pass, and targets with none are treated as unhittable (auto fire skips them). The target must stay locked for a short moment, so it never fires on a single frame at spawn.
   * Does not fire while reloading or with an empty magazine.
 * **Built-in Auto Reload**: When the magazine hits 0 and you have reserve ammo, reloads through the game's own input path (same as pressing R).
 
@@ -98,6 +105,10 @@ A separate tab. Fires by driving the game's own auto-fire flag; fire rate and am
 * **Virtual Crosshair**: Draws a dot at the real crosshair position (the projection of the game's aim ray); adjustable size and color.
 * **No Recoil**: Replaces the camera controller's recoil and shake functions; no more camera kick or shake.
 * **No Spread**: Zeroes the current weapon's spread values (local only); original values are restored on weapon switch.
+* **⚠ [EXPERIMENTAL] Peek Shot**: Off by default. The bullet does not pass through walls. When a target is behind cover, the fire origin is moved to a nearby point that has a clear line to the target (and nothing between it and your real position), so the bullet is fired from there with the origin always in legitimate line of sight.
+  * **Origin search**: 26 directions on a sphere × 40% / 70% / 100% of the *Peek origin offset cap*, going around the sides and top of obstacles first, smallest offset first. Cap set by slider (1–10 studs, default 4).
+  * **The script decides whether it can fire**: a target with no valid origin is treated as unhittable — auto fire skips it (holds), and manual fire is left unchanged (the bullet hits the wall as a normal packet). A through-wall hit that the server would flag is never sent.
+  * **Tested**: letting bullets pass through the map is rejected by the server (~7% confirmed); a 4-stud origin offset is confirmed 100%. A larger cap is more likely to exceed the server's allowed distance and be flagged, so keep it within the tested range. Use at your own discretion.
 * **Shotgun Pellet Focus**: Zeroes the shotgun pellet spread and the random center offset so every pellet hits the same point at the crosshair; with silent aim every pellet goes straight to the target (local only, restored on weapon switch). Whether the server checks the spread pattern is untested.
 * **Fire While Sprinting**: On by default. The game normally blocks firing while sprinting; this resets the sprint blend to 0 every frame so you can fire at full sprint speed (manual and auto fire). Whether the server checks for firing while sprinting is untested.
 * **Auto Revive Teammates**: When a downed teammate's revive prompt is in range, holds it for the full revive time (uses the game's prompt hold, never instant); releases when the teammate leaves range, you go down, or the revive completes. Does not move your character; walk to the teammate yourself. Never uses the paid self-revive.

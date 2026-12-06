@@ -46,12 +46,32 @@ LocalPlayer.Idled:Connect(function()
 	end
 end)
 
+-- 下載文字：先試 game:HttpGet（只收字串），再退回執行器 request。
+-- 經密鑰系統載入時（clonefunction(loadstring) 編譯的環境）game:HttpGet 會回傳 Instance，不能直接用
+local function httpGet(url)
+    local okG, body = pcall(function() return game:HttpGet(url) end)
+    if okG and type(body) == "string" then return body end
+    local req = (type(request) == "function" and request) or (type(http_request) == "function" and http_request)
+        or (type(syn) == "table" and syn.request) or (type(fluxus) == "table" and fluxus.request)
+    if req then
+        local okR, res = pcall(req, { Url = url, Method = "GET" })
+        if okR and type(res) == "table" and type(res.Body) == "string" then
+            local code = tonumber(res.StatusCode)
+            if code == nil or (code >= 200 and code < 300) then return res.Body end
+        end
+    end
+    error("HTTP GET failed: " .. tostring(url))
+end
+
 local REGUI_URL = "https://gist.githubusercontent.com/Tseting-nil/169b7303e1418cb301bad5ab427e9351/raw/372563922422a685b9b10a8b9c65256107ce4b23/GUI:ReGui"
 local okUi, ReGui = pcall(function()
-    local fn = loadstring(game:HttpGet(REGUI_URL))
+    local fn = loadstring(httpGet(REGUI_URL))
     return fn and fn()
 end)
-if not okUi or type(ReGui) ~= "table" then ReGui = nil end
+if not okUi or type(ReGui) ~= "table" then
+    warn("[ZOL] ReGui 下載 / 執行失敗: " .. tostring(ReGui))
+    ReGui = nil
+end
 
 local Players     = game:GetService("Players")
 local RunSvc      = game:GetService("RunService")

@@ -1,36 +1,12 @@
--- ╔══════════════════════════════════════════════════════════════╗
--- ║  Z日行動 (Zombie Ops) 大廳 - 自動修練 · 2026/12/05            ║
--- ║  大廳 PlaceId 137591092988284（任務伺服器依 ZY_Mission 排除）  ║
--- ║  介面：Dear-ReGui · 中英雙語 · 配置儲存 · RightShift 顯示/隱藏║
--- ╠══════════════════════════════════════════════════════════════╣
--- ║  遊戲機制（Client.Gym，唯讀分析）：                           ║
--- ║   · 站上啞鈴墊後 Character 屬性 Curling = true                ║
--- ║   · 每次點擊由 Gym.onInput 送 Remotes.Gym:FireServer("Click") ║
--- ║     並以 1 秒滑動視窗限制最多 Strength.Clicks (6) 下          ║
--- ║   · 角色移動/跳躍時遊戲自己送 "Stop" 離開修練                 ║
--- ║   · 擁有自動點擊通行證 (Robux.autoClicks) 時遊戲自動滿速      ║
--- ╠══════════════════════════════════════════════════════════════╣
--- ║  作法：從 VirtualInput 的處理清單找出 Gym 自己的 onInput，    ║
--- ║  只呼叫這一個（不廣播給武器/技能等其他模組），                ║
--- ║  封包、頻率限制、進度條特效全部由遊戲自己的程式處理。         ║
--- ║  找不到 onInput 時退回：自行以相同 1 秒視窗限制送 "Click"。   ║
--- ║  自動重生：條件同 REBIRTH! 按鈕（等級達 RebirthAt 且未達上限）║
--- ╠══════════════════════════════════════════════════════════════╣
--- ║  獎勵 / 箱子（Client.Rewards、Client.Store 唯讀分析）：       ║
--- ║   · 每日登入：DailyReady 時 Rewards:FireServer("Claim")       ║
--- ║   · 任務：Challenges 屬性(JSON) 已完成未領取 →                ║
--- ║     Rewards:FireServer("Quest", Daily/Weekly/Vault, 編號)     ║
--- ║   · 開箱：Crates 屬性有持有數 → Shop:FireServer("OpenCrate")  ║
--- ║     只開已持有的箱子，不送 BuyCrate                           ║
--- ╚══════════════════════════════════════════════════════════════╝
+-- Z日行動 (Zombie Ops) 大廳腳本 · ReGui · 中英雙語 · RightShift 顯示/隱藏
+-- 大廳 PlaceId 137591092988284；功能：自動修練 / 重生 / 每日與任務獎勵 / 開箱 / 自動化開局
+-- 修練走 Gym 自己的 onInput（遊戲處理封包與頻率），找不到時自行以 1 秒 6 下送 "Click"
 
 if typeof(gethui) ~= "function" then return end
 local _okHui, _hui = pcall(function() return gethui() end)
 if not _okHui or not _hui then return end
 
--- 傳送佇列：大廳 → 任務傳送後自動重新執行 keysystem（再由它載入任務腳本）
--- 與 ZombieOps.lua 共用同一個旗標 _ZO_TPQueued：先清空佇列再排入，
--- 不論由任務腳本轉載或單獨執行本腳本，同一 session 佇列裡都只會有一筆
+-- 傳送佇列：傳送後重跑 keysystem；與 ZombieOps.lua 共用 _ZO_TPQueued，佇列只留一筆
 do
     local TP_CODE = "loadstring(game:HttpGet('https://raw.githubusercontent.com/Tseting-nil/Script-Hub/refs/heads/main/keysystem.lua'))()"
     local queueFn = queue_on_teleport or queueonteleport
@@ -84,15 +60,32 @@ local RS          = game:GetService("ReplicatedStorage")
 local UIS         = game:GetService("UserInputService")
 local LP         = Players.LocalPlayer
 
--- ══════════════════════════════════════════════════════════════
--- 重複注入守衛
--- ══════════════════════════════════════════════════════════════
+-- ═══ 重複注入守衛 ═══
 if getgenv()._ZOL and getgenv()._ZOL.Unload then pcall(getgenv()._ZOL.Unload) end
 getgenv()._ZOL = {}
 
--- ══════════════════════════════════════════════════════════════
--- 除錯日誌：只寫入 UI Console
--- ══════════════════════════════════════════════════════════════
+-- ═══ UI 執行緒 ═══
+-- 必須在 require 遊戲模組前開出：傳送後先 require 會讓本執行緒降權，建介面失敗。
+-- 介面一律 runOnUi(fn) 交給它；建好設 _ZOL.UiReady，傳送保險據此判斷是否重載
+local UiQ = { tasks = {}, stop = false }
+local function runOnUi(fn)
+    table.insert(UiQ.tasks, fn)
+end
+task.spawn(function()
+    while not UiQ.stop do
+        local list = UiQ.tasks
+        if #list > 0 then
+            UiQ.tasks = {}
+            for _, fn in ipairs(list) do
+                local okT, errT = pcall(fn)
+                if not okT then warn("[ZOL] UI task: " .. tostring(errT)) end
+            end
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- ═══ 除錯日誌（只寫 UI Console）═══
 local dbgLines, dbgConsole = {}, nil
 local dbgPending = {}
 local function dlog(...)
@@ -103,15 +96,12 @@ local function dlog(...)
     local line = os.date("%H:%M:%S") .. "  " .. table.concat(parts, " ", 1, parts.n)
     dbgLines[#dbgLines + 1] = line
     if #dbgLines > 300 then table.remove(dbgLines, 1) end
-    -- 不在呼叫端直接寫 UI：Heartbeat 內呼叫過遊戲函式的執行緒沒有 Plugin 權限，
-    -- 改由 UI 執行緒（腳本底部的 flush 迴圈）統一寫入 Console
+    -- 先排入佇列，由 UI 執行緒寫入（呼叫端可能已降權）
     dbgPending[#dbgPending + 1] = line
     if #dbgPending > 300 then table.remove(dbgPending, 1) end
 end
 
--- ══════════════════════════════════════════════════════════════
--- i18n
--- ══════════════════════════════════════════════════════════════
+-- ═══ i18n ═══
 local currentLang = "zh"
 pcall(function()
     local path = "Tsetingnil_script/keysystem.json"
@@ -150,6 +140,15 @@ local i18n = {
         FarmDlgTitle = "Z日行動 無盡模式掛機", FarmDlgDesc = "即將自動開始 THE GAUNTLET\n%s · 守住第 %d 波後離開重開",
         FarmDlgHint = "倒數結束將自動開局；取消會關閉掛機", FarmDlgConfirm = "確認", FarmDlgCancel = "取消",
         FarmCancelled = "[Gauntlet] 使用者取消，已關閉無盡模式掛機（回大廳不再自動開局）",
+        SecAutomation = "自動化", AutoMode = "回大廳自動開局", AutoOff = "關閉",
+        AutoGauntlet = "無盡模式 (THE GAUNTLET)", AutoRaid = "突襲 (RAID)",
+        RaidLevel = "突襲難度", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (需等級 15)",
+        RaidDlgTitle = "Z日行動 突襲掛機", RaidDlgDesc = "即將自動加入今日突襲\n難度 %s · 任務端走進據點、結算自動 REPLAY",
+        RaidCancelled = "[Raid] 使用者取消，已關閉突襲掛機（回大廳不再自動加入）",
+        AutoStart = "開始", AutoSave = "儲存", AutoEnable = "啟用自動化（總開關）",
+        AutoSaved = "[自動化] 已儲存到 ", AutoSaveFailed = "[自動化] 儲存失敗",
+        AutoNeedMode = "[自動化] 請先在下拉選單選擇模式", AutoStarting = "[自動化] 立即開局：",
+        AutoNotLobby = "[自動化] 目前不在大廳，無法開局",
         LangLabel = "Language / 語言", ThemeLabel = "主題", ConsoleTitle = "Z日行動 大廳 (v1.1)",
         ConfigSaveSuccess = "[ZOL] 配置已儲存 -> ", ConfigWriteFailed = "[ZOL] 寫入失敗: ",
         ConfigLoadSuccess = "[ZOL] 配置載入成功", ConfigAutoBypass = "[ZOL] 自動載入已關閉，略過",
@@ -178,6 +177,15 @@ local i18n = {
         FarmDlgTitle = "Zombie Ops Gauntlet Farm", FarmDlgDesc = "THE GAUNTLET is about to start\n%s · leave and restart after wave %d",
         FarmDlgHint = "Starts automatically when the countdown ends; Cancel turns the farm off", FarmDlgConfirm = "Confirm", FarmDlgCancel = "Cancel",
         FarmCancelled = "[Gauntlet] Cancelled by user, Gauntlet farm turned off (no auto start in the lobby)",
+        SecAutomation = "Automation", AutoMode = "Auto start when back in the lobby", AutoOff = "Off",
+        AutoGauntlet = "Endless (THE GAUNTLET)", AutoRaid = "Raid (RAID)",
+        RaidLevel = "Raid difficulty", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (level 15)",
+        RaidDlgTitle = "Zombie Ops Raid Farm", RaidDlgDesc = "Joining today's raid\nDifficulty %s · mission side walks to the point, REPLAY on results",
+        RaidCancelled = "[Raid] Cancelled by user, Raid farm turned off (no auto join in the lobby)",
+        AutoStart = "Start", AutoSave = "Save", AutoEnable = "Enable automation (master)",
+        AutoSaved = "[Automation] Saved to ", AutoSaveFailed = "[Automation] Save failed",
+        AutoNeedMode = "[Automation] Pick a mode in the dropdown first", AutoStarting = "[Automation] Starting now: ",
+        AutoNotLobby = "[Automation] Not in the lobby, can't start",
         LangLabel = "Language / 語言", ThemeLabel = "Theme", ConsoleTitle = "Zombie Ops Lobby (v1.1)",
         ConfigSaveSuccess = "[ZOL] Config saved -> ", ConfigWriteFailed = "[ZOL] Write failed: ",
         ConfigLoadSuccess = "[ZOL] Config loaded", ConfigAutoBypass = "[ZOL] Auto load disabled, skipping",
@@ -192,13 +200,10 @@ local function t(key)
     return data[key] or key
 end
 
--- ══════════════════════════════════════════════════════════════
--- 遊戲模組（唯讀 require；找不到 Gym 代表不在大廳，直接退出）
--- ══════════════════════════════════════════════════════════════
+-- ═══ 遊戲模組（唯讀 require；找不到 Gym = 不在大廳，退出）═══
 local Client = LP:WaitForChild("PlayerScripts"):WaitForChild("Client", 10)
 if not Client or not Client:FindFirstChild("Gym") then return end
--- 註：Gauntlet 等任務會在大廳 Place 的同一個伺服器原地開局（ZY_Phase 由 "Lobby" 變成任務階段），
--- 本腳本在任務中照常常駐：修練要站上啞鈴墊、開箱要有 ShopCounter、掛機開局只在 ZY_Phase = "Lobby" 時動作
+-- 任務可能在大廳伺服器原地開局；任務中各功能自行判斷條件，開局只在 ZY_Phase = "Lobby"
 
 local Strength, Robux, VirtualInput, GymRemote = nil, nil, nil, nil
 pcall(function() Strength = require(RS:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Strength")) end)
@@ -206,7 +211,7 @@ pcall(function() Robux = require(RS.Shared.Config.Robux) end)
 pcall(function() VirtualInput = require(Client.VirtualInput) end)
 pcall(function() GymRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Gym", 5) end)
 
--- 獎勵 / 箱子（唯讀 require 設定模組；遠程名稱同 Client.Rewards / Client.Store 的 Net.get）
+-- 獎勵 / 箱子設定（唯讀）
 local RewardsRemote, ShopRemote, LootRemote, LootCfg, RewardsCfg = nil, nil, nil, nil, nil
 pcall(function()
     local remotes = RS:WaitForChild("Remotes", 5)
@@ -220,7 +225,7 @@ pcall(function() RewardsCfg = require(RS.Shared.Config.Rewards) end)
 
 local MAX_CLICKS = (Strength and tonumber(Strength.Clicks)) or 6
 
--- 從 VirtualInput.press 的 upvalue（按下處理清單）找出 Gym 的 onInput
+-- 從 VirtualInput.press 的 upvalue 找出 Gym 的 onInput
 local gymOnInput = nil
 pcall(function()
     local getUps = (debug :: any).getupvalues   -- 執行器擴充
@@ -237,9 +242,7 @@ pcall(function()
     end
 end)
 
--- ══════════════════════════════════════════════════════════════
--- 設定
--- ══════════════════════════════════════════════════════════════
+-- ═══ 設定 ═══
 getgenv().ZOLConfig = {
     Language = (currentLang == "en") and "en-us" or "zh-tw",
     TrainEnabled = false, ClickRate = MAX_CLICKS, AutoRebirth = false,
@@ -248,6 +251,10 @@ getgenv().ZOLConfig = {
     CrateStandard = true, CrateMilitary = true, CratePrototype = true, CrateMutagen = true, CrateMythic = true,
     -- 無盡模式掛機（與任務腳本共用 gauntlet.json）
     GauntletFarm = false, GauntletMode = "Solo", GauntletWave = 30, GauntletStartDelay = 10,
+    -- 突襲難度：3 = NIGHTMARE、4 = EXTINCTION
+    RaidFarm = false, RaidLevel = 3,
+    -- 總開關 + 模式；GauntletFarm / RaidFarm 由兩者推導
+    AutoEnabled = false, AutoMode = "Off",
     Theme = "DarkTheme",
     AutoLoadConfig = true, DebugLog = false,
 }
@@ -257,8 +264,9 @@ local _unloaded = false
 local CONFIG_PATH = "Tsetingnil_script\\ZombieOps\\lobby.json"
 local rebuildGUI
 
--- 無盡模式掛機的設定獨立存在 gauntlet.json（依玩家 UserId 分開），lobby.json 不存也不讀
-local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true }
+-- 自動化欄位存在 automation.json，lobby.json 不存不讀
+local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true,
+    RaidFarm = true, RaidLevel = true, AutoEnabled = true, AutoMode = true }
 
 local function saveConfig()
     pcall(function()
@@ -293,26 +301,27 @@ local function loadConfig(isStartup)
             if cfg[k] ~= nil and not FARM_KEYS[k] and type(v) == type(cfg[k]) then cfg[k] = v end
         end
         dlog(t("ConfigLoadSuccess"))
-        if not isStartup and rebuildGUI then pcall(rebuildGUI) end
+        if not isStartup and rebuildGUI then runOnUi(rebuildGUI) end
     end)
 end
 
 pcall(loadConfig, true)
 
--- ══════════════════════════════════════════════════════════════
--- 無盡模式掛機 THE GAUNTLET（大廳端：自動開局）
---  · 大廳 PLAY SOLO / JOIN QUEUE = Remotes.Play:FireServer("Solo" / "Queue", 任務鍵, 1)（Client.Play 的 ask()），
---    任務鍵 = Config.Missions 中 Trials=true 的那個（Stadium）。
---  · 任務端腳本守住目標波次後送 Leave 回到這裡，本腳本讀 gauntlet.json 發現掛機開啟，等延遲後自動開局。
---  · 掛機設定獨立存在 gauntlet.json（{ [UserId] = {...} }），不寫進 lobby.json；與任務端共用同一筆。
---  · 每 25 秒仍在大廳就重送一次，最多 5 次（例如隊伍狀態不允許時不會一直送）。
--- ══════════════════════════════════════════════════════════════
-local FARM_PATH = "Tsetingnil_script\\ZombieOps\\gauntlet.json"
+-- ═══ 自動化開局 ═══
+-- 無盡：Play:FireServer("Solo"/"Queue", 任務鍵, 1)；突襲：Raid:FireServer("Join", 難度)
+-- 回大廳後跳確認倒數再開局；仍在大廳每 25 秒重送，最多 5 次
+local AUTO_PATH = "Tsetingnil_script\\ZombieOps\\automation.json"
 local PlayRemote, TRIALS_KEY = nil, nil
 pcall(function() PlayRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Play", 5) end)
+-- 突襲加入（今日突襲由伺服器決定，只送難度）
+local RaidRemote = nil
+pcall(function() RaidRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Raid", 5) end)
+local function raidLevel()
+    return tonumber(cfg.RaidLevel) == 4 and 4 or 3
+end
 pcall(function()
     local M = require(RS.Shared.Config.Missions)
-    -- 優先 Stadium → 名稱 THE GAUNTLET → 任一 Trials（pairs 順序不固定，不能取最後一個）
+    -- 優先 Stadium → THE GAUNTLET → 任一 Trials
     local named, any = nil, nil
     for k, v in pairs(M) do
         if type(v) == "table" and v.Trials == true then
@@ -324,69 +333,84 @@ pcall(function()
     TRIALS_KEY = (type(st) == "table" and st.Trials == true and "Stadium") or named or any
 end)
 
--- gauntlet.json 格式：{ ["玩家 UserId"] = { GauntletFarm = ..., GauntletMode = ..., ... } }
--- 每個帳號一筆；寫入時先讀出整份檔案，只改自己這筆中本腳本負責的欄位（任務端的 GauntletContinue 等保留）
-local function readFarmAll()
+-- automation.json：{ [UserId] = { Enabled, Mode, StartDelay, Gauntlet = {...}, Raid = {...} } }
+local FARM_UID = tostring(LP.UserId)
+
+local function readAutoAll()
     local ok, tbl = pcall(function()
-        if not (isfile and isfile(FARM_PATH)) then return nil end
-        return HttpService:JSONDecode(readfile(FARM_PATH))
+        if not (isfile and isfile(AUTO_PATH)) then return nil end
+        return HttpService:JSONDecode(readfile(AUTO_PATH))
     end)
-    if not ok or type(tbl) ~= "table" then return {} end
-    if tbl.Enabled ~= nil or tbl.Mode ~= nil or tbl.TargetWave ~= nil then return {} end   -- 舊版單一格式：捨棄
-    return tbl
+    return (ok and type(tbl) == "table") and tbl or {}
 end
 
-local FARM_UID = tostring(LP.UserId)
-local farmSynced = nil
-local function writeFarmFile()
-    local mine = {}
-    for k in pairs(FARM_KEYS) do mine[k] = cfg[k] end
-    local okM, mineJson = pcall(HttpService.JSONEncode, HttpService, mine)
-    if not okM or mineJson == farmSynced then return end
-    local all = readFarmAll()
+local function autoModeOf()
+    local m = cfg.AutoMode
+    return (m == "Gauntlet" or m == "Raid") and m or "Off"
+end
+
+-- 由「總開關 + 模式」推導實際生效的掛機旗標
+local function applyAutoFlags()
+    local on = cfg.AutoEnabled == true
+    local m = autoModeOf()
+    cfg.GauntletFarm = on and m == "Gauntlet"
+    cfg.RaidFarm = on and m == "Raid"
+end
+
+-- 寫入自己這筆（其他帳號的紀錄保留）；回傳是否成功
+local function saveAutomation()
+    local all = readAutoAll()
+    -- 合併寫入：保留任務端負責的欄位
     local rec = type(all[FARM_UID]) == "table" and all[FARM_UID] or {}
-    for k, v in pairs(mine) do rec[k] = v end
+    rec.Enabled = cfg.AutoEnabled == true
+    rec.Mode = autoModeOf()
+    rec.StartDelay = math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60)
+    local g = type(rec.Gauntlet) == "table" and rec.Gauntlet or {}
+    g.Mode = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
+    g.Wave = math.clamp(math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5, 5, 150)
+    rec.Gauntlet = g
+    local r = type(rec.Raid) == "table" and rec.Raid or {}
+    r.Level = raidLevel()
+    rec.Raid = r
     all[FARM_UID] = rec
-    local ok, json = pcall(HttpService.JSONEncode, HttpService, all)
-    if not ok then return end
-    pcall(function()
+    local okJ, json = pcall(HttpService.JSONEncode, HttpService, all)
+    if not okJ then return false end
+    local okW = pcall(function()
         if not isfolder("Tsetingnil_script") then makefolder("Tsetingnil_script") end
         if not isfolder("Tsetingnil_script\\ZombieOps") then makefolder("Tsetingnil_script\\ZombieOps") end
-        writefile(FARM_PATH, json)
-        farmSynced = mineJson
+        writefile(AUTO_PATH, json)
     end)
+    return okW
 end
 
--- 載入時讀自己這筆（任務端可能剛改過開關 / 目標）
-do
-    local rec = readFarmAll()[FARM_UID]
-    if type(rec) == "table" then
-        for k in pairs(FARM_KEYS) do
-            local v = rec[k]
-            if v ~= nil and type(v) == type(cfg[k]) then cfg[k] = v end
-        end
+-- 載入自己這筆（腳本啟動時一次；傳送回大廳會重新執行腳本，自然重讀）
+local function loadAutomation()
+    local rec = readAutoAll()[FARM_UID]
+    if type(rec) ~= "table" then return end
+    local mode = rec.Mode
+    cfg.AutoMode = (mode == "Gauntlet" or mode == "Raid") and mode or "Off"
+    -- 舊紀錄沒有 Enabled：選了模式就視為開啟
+    if rec.Enabled ~= nil then cfg.AutoEnabled = rec.Enabled == true else cfg.AutoEnabled = cfg.AutoMode ~= "Off" end
+    if tonumber(rec.StartDelay) then cfg.GauntletStartDelay = math.clamp(tonumber(rec.StartDelay) :: number, 3, 60) end
+    local g = rec.Gauntlet
+    if type(g) == "table" then
+        if g.Mode == "Queue" or g.Mode == "Solo" then cfg.GauntletMode = g.Mode end
+        if tonumber(g.Wave) then cfg.GauntletWave = tonumber(g.Wave) :: number end
     end
+    local r = rec.Raid
+    if type(r) == "table" and tonumber(r.Level) then cfg.RaidLevel = tonumber(r.Level) == 4 and 4 or 3 end
 end
+pcall(loadAutomation)
+applyAutoFlags()
 
-local farmSentAt, farmTries, farmSyncAt = 0, 0, 0
+local farmSentAt, farmTries = 0, 0
+local farmStartNow = false   -- 「開始」按鈕：略過確認倒數立即開局
 
--- Heartbeat 只負責同步 gauntlet.json；開局（含確認對話框）在下方獨立執行緒處理
-local function gauntletLobbyStep()
-    local now = os.clock()
-    if now >= farmSyncAt then farmSyncAt = now + 2; writeFarmFile() end
-end
-
--- ══════════════════════════════════════════════════════════════
--- 自動確認進入戰鬥（做法同 GTD API Queueload 的 showConfirmDialog）：
---  · 回到大廳、掛機開啟時先跳確認對話框（玩家頭像 + 說明 + 「確認 (倒數)」/「取消」），
---    倒數 = 「開局前延遲」秒；倒數結束自動確認 → 送開局。
---  · 按「確認」立即開局；按「取消」= 關閉掛機並寫回 gauntlet.json（持久：之後回大廳都不會再自動開局，
---    要在大廳 Main 頁或任務端重新打開）。
---  · 對話框在載入時就開好的獨立執行緒建立：Heartbeat 會呼叫遊戲函式（修練），
---    同一執行緒建立 gethui UI 會報 lacking capability Plugin。
--- ══════════════════════════════════════════════════════════════
+-- ═══ 開局確認視窗 ═══
+-- 倒數結束自動開局；確認 = 立即開局，取消 = 關閉總開關並存檔
 local function showFarmConfirm(seconds)
     local mode = cfg.GauntletMode == "Queue" and t("GauntletQueue") or t("GauntletSolo")
+    local isRaid = autoModeOf() == "Raid"
     local image = "rbxassetid://0"
     pcall(function()
         image = Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -436,7 +460,7 @@ local function showFarmConfirm(seconds)
     local title = Instance.new("TextLabel")
     title.Size = UDim2.fromScale(1, 1)
     title.BackgroundTransparency = 1
-    title.Text = t("FarmDlgTitle")
+    title.Text = isRaid and t("RaidDlgTitle") or t("FarmDlgTitle")
     title.TextColor3 = Color3.new(1, 1, 1)
     title.Font = Enum.Font.GothamBold
     title.TextSize = 16
@@ -459,7 +483,11 @@ local function showFarmConfirm(seconds)
     desc.Position = UDim2.new(0.5, 0, 0, 158)
     desc.AnchorPoint = Vector2.new(0.5, 0)
     desc.BackgroundTransparency = 1
-    desc.Text = string.format(t("FarmDlgDesc"), mode, math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5)
+    if isRaid then
+        desc.Text = string.format(t("RaidDlgDesc"), raidLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
+    else
+        desc.Text = string.format(t("FarmDlgDesc"), mode, math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5)
+    end
     desc.TextColor3 = Color3.fromRGB(230, 230, 235)
     desc.Font = Enum.Font.Gotham
     desc.TextSize = 15
@@ -513,7 +541,8 @@ local function showFarmConfirm(seconds)
 
     local deadline = os.clock() + seconds
     while decided == nil do
-        if _unloaded or not cfg.GauntletFarm then decided = "off"; break end
+        if _unloaded or cfg.AutoEnabled ~= true or autoModeOf() == "Off" then decided = "off"; break end
+        if farmStartNow then decided = "confirm"; break end
         local left = math.max(0, math.ceil(deadline - os.clock()))
         okBtn.Text = string.format("%s (%d)", t("FarmDlgConfirm"), left)
         if os.clock() >= deadline then decided = "confirm"; break end
@@ -523,7 +552,7 @@ local function showFarmConfirm(seconds)
     return decided
 end
 
--- 是否在大廳狀態：ZY_Phase = "Lobby"；沒有 ZY_Phase 時以「沒有任務 + 有 ShopCounter」判斷
+-- 大廳判定：ZY_Phase = "Lobby"；沒有 ZY_Phase 時看「無任務 + 有 ShopCounter」
 local function inLobbyState()
     local ph = workspace:GetAttribute("ZY_Phase")
     if ph ~= nil then return ph == "Lobby" end
@@ -531,80 +560,93 @@ local function inLobbyState()
     return #game:GetService("CollectionService"):GetTagged("ShopCounter") > 0
 end
 
--- 重新讀 gauntlet.json 自己這筆（任務端可能改過開關 / 波次）
-local function reloadFarmFile()
-    local rec = readFarmAll()[FARM_UID]
-    if type(rec) ~= "table" then return end
-    for k in pairs(FARM_KEYS) do
-        local v = rec[k]
-        if v ~= nil and type(v) == type(cfg[k]) then cfg[k] = v end
-    end
-    pcall(function() farmSynced = HttpService:JSONEncode((function()
-        local mine = {}
-        for k in pairs(FARM_KEYS) do mine[k] = cfg[k] end
-        return mine
-    end)()) end)
-end
-
 local farmThreadStarted = false
 local function startFarmThread()
     if farmThreadStarted then return end
     farmThreadStarted = true
     task.spawn(function()
-        -- Gauntlet 在同一個伺服器原地開局 / 結束（不傳送）：每次「回到大廳」都重新計次、重讀設定、跳確認視窗；
-        -- 不在大廳時（任務進行中）一律不送開局
+        -- 每次回到大廳重新計次並跳確認視窗；任務中不送開局
         local wasLobby = false
         while not _unloaded do
             task.wait(0.5)
             local lobbyNow = inLobbyState()
             if lobbyNow and not wasLobby then
                 farmTries, farmSentAt = 0, 0
-                reloadFarmFile()
             end
             wasLobby = lobbyNow
-            if not lobbyNow then continue end
-            if cfg.GauntletFarm and PlayRemote and TRIALS_KEY and farmTries < 5
+            if not lobbyNow then
+                if farmStartNow then farmStartNow = false; dlog(t("AutoNotLobby")) end
+                continue
+            end
+            -- 「開始」按鈕：重新計次、略過確認倒數
+            local startNow = farmStartNow
+            if startNow then farmTries, farmSentAt = 0, 0 end
+            -- 總開關開才自動開局；「開始」按鈕不看總開關
+            local active = cfg.AutoEnabled == true or startNow
+            local doGt = active and autoModeOf() == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
+            local doRaid = active and autoModeOf() == "Raid" and RaidRemote ~= nil
+            if (doGt or doRaid) and farmTries < 5
                 and (farmSentAt == 0 or os.clock() - farmSentAt >= 25) then
-                if farmTries == 0 then
-                    dlog(string.format("[Gauntlet] 掛機開啟：跳出確認視窗，%d 秒後自動開局", tonumber(cfg.GauntletStartDelay) or 10))
+                local tag = doRaid and "[Raid]" or "[Gauntlet]"
+                if farmTries == 0 and not startNow then
+                    dlog(string.format("%s 掛機開啟：跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
                     local okD, r = pcall(showFarmConfirm, tonumber(cfg.GauntletStartDelay) or 10)
                     if not okD then
-                        dlog("[Gauntlet] 確認視窗建立失敗，直接開局：" .. tostring(r))
+                        dlog(tag .. " 確認視窗建立失敗，直接開局：" .. tostring(r))
                         r = "confirm"
                     end
                     if r == "cancel" then
-                        cfg.GauntletFarm = false
-                        writeFarmFile()
-                        dlog(t("FarmCancelled"))
-                        if rebuildGUI then task.defer(function() pcall(rebuildGUI) end) end
+                        cfg.AutoEnabled = false   -- 取消 = 關閉總開關（保留選擇的模式）
+                        applyAutoFlags()
+                        saveAutomation()   -- 取消要持久，否則下次回大廳又會自動開局
+                        dlog(t(doRaid and "RaidCancelled" or "FarmCancelled"))
+                        if rebuildGUI then runOnUi(rebuildGUI) end
                         continue
                     elseif r ~= "confirm" then
                         continue
                     end
                 end
+                -- 確認視窗期間設定可能被改：重新判斷
+                active = cfg.AutoEnabled == true or startNow
+                doGt = active and autoModeOf() == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
+                doRaid = active and autoModeOf() == "Raid" and RaidRemote ~= nil
+                farmStartNow = false
+                if not (doGt or doRaid) then continue end
                 farmTries += 1
                 farmSentAt = os.clock()
-                local mode = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
-                dlog(string.format("[Gauntlet] 送出開局 %s %s（第 %d 次）", mode, TRIALS_KEY, farmTries))
-                pcall(function() PlayRemote:FireServer(mode, TRIALS_KEY, 1) end)
+                if doRaid then
+                    local lv = raidLevel()
+                    dlog(string.format("[Raid] 送出加入突襲 難度 %d（第 %d 次）", lv, farmTries))
+                    pcall(function() RaidRemote:FireServer("Join", lv) end)
+                else
+                    local mode = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
+                    dlog(string.format("[Gauntlet] 送出開局 %s %s（第 %d 次）", mode, TRIALS_KEY, farmTries))
+                    pcall(function() PlayRemote:FireServer(mode, TRIALS_KEY, 1) end)
+                end
             end
         end
     end)
 end
-startFarmThread()   -- 在主程式（尚未呼叫任何遊戲函式）的執行緒開出來
+-- 確認視窗也是介面：開局執行緒由 UI 執行緒開出（繼承乾淨的權限）
+runOnUi(startFarmThread)
 
 -- 開局狀態（Play 遠程 OnClientEvent）只記錄到日誌
 local playConn = nil
 if PlayRemote and PlayRemote:IsA("RemoteEvent") then
     playConn = PlayRemote.OnClientEvent:Connect(function(kind, a, b)
-        if not cfg.GauntletFarm then return end
+        if autoModeOf() ~= "Gauntlet" then return end
         dlog(string.format("[Gauntlet] 開局回應：%s %s %s", tostring(kind), tostring(a), tostring(b)))
     end)
 end
+local raidConn = nil
+if RaidRemote and RaidRemote:IsA("RemoteEvent") then
+    raidConn = RaidRemote.OnClientEvent:Connect(function(kind, a, b)
+        if autoModeOf() ~= "Raid" then return end
+        dlog(string.format("[Raid] 加入回應：%s %s %s", tostring(kind), tostring(a), tostring(b)))
+    end)
+end
 
--- ══════════════════════════════════════════════════════════════
--- 自動點擊修練
--- ══════════════════════════════════════════════════════════════
+-- ═══ 自動修練 ═══
 local FAKE_INPUT = {
     Position = Vector3.zero, Delta = Vector3.zero,
     KeyCode = Enum.KeyCode.ButtonA, UserInputType = Enum.UserInputType.Gamepad1,
@@ -655,12 +697,8 @@ local function trainStep()
     end
 end
 
--- ══════════════════════════════════════════════════════════════
--- 自動重生：條件與遊戲 REBIRTH! 按鈕相同
---   StrengthLevel >= RebirthAt 且 Strength.canRebirth(Rebirths)
--- 符合時送與遊戲確認後相同的 Gym:FireServer("Rebirth")；
--- 送出後等 Rebirths 屬性變化（或 8 秒逾時）才允許下一次，避免重複送
--- ══════════════════════════════════════════════════════════════
+-- ═══ 自動重生 ═══
+-- 條件同 REBIRTH! 按鈕；送出後等 Rebirths 變化（8 秒逾時）才送下一次
 local rebirthPending, rebirthSentAt, rebirthFrom, nextRebirthCheck = false, 0, 0, 0
 
 local function rebirthReady()
@@ -695,10 +733,8 @@ local function rebirthStep()
     dlog(string.format("[Rebirth] 送出重生 (目前 %d 次)", rebirthFrom))
 end
 
--- ══════════════════════════════════════════════════════════════
--- 每日登入獎勵：DailyReady 屬性為 true 時送 Rewards:FireServer("Claim")
--- （等同 Client.Rewards 的 CLAIM 按鈕）。同一次可領取最多嘗試 3 次，每次間隔 8 秒
--- ══════════════════════════════════════════════════════════════
+-- ═══ 每日登入獎勵 ═══
+-- DailyReady 時送 Claim；最多 3 次，間隔 8 秒
 local dailySentAt, dailyTries, nextDailyCheck = -100, 0, 0
 
 local function dailyStep()
@@ -713,12 +749,8 @@ local function dailyStep()
     dlog(string.format("[Daily] 送出每日獎勵領取 (第 %d 次，第 %s 天)", dailyTries, tostring(LP:GetAttribute("DailyNext"))))
 end
 
--- ══════════════════════════════════════════════════════════════
--- 每日 / 每週 / Vault 任務：Challenges 屬性是 JSON
---   { Daily = {{編號, 進度, 已完成, 已領取}, ...}, Weekly = {...}, Vault = {...}, ... }
--- 已完成且未領取時送 Rewards:FireServer("Quest", 類別, 編號)（同 CLAIM 按鈕）
--- 每筆最多嘗試 3 次、每次間隔 6 秒；已領取後清除紀錄，隔天同編號可再領
--- ══════════════════════════════════════════════════════════════
+-- ═══ 每日 / 每週 / Vault 任務 ═══
+-- Challenges 屬性(JSON) 已完成未領取 → Quest；每筆最多 3 次，間隔 6 秒
 local questSent: { [string]: { t: number, n: number } } = {}
 local nextQuestCheck = 0
 
@@ -755,12 +787,8 @@ local function questStep()
     end
 end
 
--- ══════════════════════════════════════════════════════════════
--- 自動開箱：持有數量讀 Crates 屬性（"種類=數量,..."，同 Loot.held）
--- 與 Client.Store 相同的條件：在大廳（有 ShopCounter）且持有數量 > 0，
--- 送 Shop:FireServer("OpenCrate", 種類)。只開已持有的箱子，絕不送 BuyCrate。
--- 送出後等該種類數量減少（或 6 秒逾時）才送下一個；同種類連續逾時 3 次就停手
--- ══════════════════════════════════════════════════════════════
+-- ═══ 自動開箱 ═══
+-- 只開持有的箱子（不送 BuyCrate）；等數量減少（6 秒逾時）再送下一個，連續逾時 3 次停手
 local CRATE_ORDER = { "Standard", "Military", "Prototype", "Mutagen", "Mythic" }
 
 local function crateOrder()
@@ -768,10 +796,7 @@ local function crateOrder()
     return CRATE_ORDER
 end
 
--- 自己解析 Crates 屬性（格式同 Loot.held）。不要呼叫遊戲模組的 Loot.held：
--- 從執行器執行緒呼叫遊戲 closure 後，該執行緒會失去 Plugin 權限，
--- 之後在同一執行緒建立 / 修改 gethui 底下的 UI 會報
--- "cannot access 'Instance' (lacking capability Plugin)"（Set 分頁因此建立失敗）
+-- 自己解析 Crates 屬性，不呼叫 Loot.held（呼叫遊戲 closure 會讓執行緒降權）
 local function heldCrates()
     local out = {}
     for _, part in ipairs(string.split(LP:GetAttribute("Crates") or "", ",")) do
@@ -851,17 +876,13 @@ local conn = RunSvc.Heartbeat:Connect(function()
     if not okQ then dlog("[quest] " .. tostring(errQ)) end
     local okC, errC = pcall(crateStep)
     if not okC then dlog("[crate] " .. tostring(errC)) end
-    local okG, errG = pcall(gauntletLobbyStep)
-    if not okG then dlog("[gauntlet] " .. tostring(errG)) end
     local okR, errR = pcall(rebirthStep)
     if not okR then dlog("[rebirth] " .. tostring(errR)) end
     local ok, err = pcall(trainStep)
     if not ok then dlog("[step] " .. tostring(err)) end
 end)
 
--- ══════════════════════════════════════════════════════════════
--- 卸載
--- ══════════════════════════════════════════════════════════════
+-- ═══ 卸載 ═══
 local Window: any = nil
 local uiConn: RBXScriptConnection? = nil
 local crateConn: RBXScriptConnection? = nil
@@ -870,26 +891,21 @@ local function unload()
     pcall(function() conn:Disconnect() end)
     pcall(function() if lootConn then lootConn:Disconnect() end end)
     pcall(function() if playConn then playConn:Disconnect() end end)
+    pcall(function() if raidConn then raidConn:Disconnect() end end)
     pcall(function() if uiConn then uiConn:Disconnect() end end)
     pcall(function() if crateConn then crateConn:Disconnect() end end)
     pcall(function() if Window then Window:Close() end end)
+    UiQ.stop = true
     getgenv()._ZOL = nil
 end
 getgenv()._ZOL.Unload = unload
 
--- ══════════════════════════════════════════════════════════════
--- GUI：Dear-ReGui（API 參考：自製UI/Dear-ReGui修改/ReGui_API參考.md）
--- 分頁：Main（修練 / 重生 / 獎勵）· Box（箱子）· Set（設定）
--- 箱子表格寫法參考 花園塔房非上傳/介面/大廳介面.lua 的抽取頁：
---   Table + RowBackground，固定窄欄用 RawObject + UIFlexItem(None)，第一欄填滿
--- ══════════════════════════════════════════════════════════════
--- 中英文字體大小，數值同 GTD 大廳（花園塔房非上傳/介面/大廳介面.lua）：
---   內容文字 英文 14 / 中文 16；分頁標籤 英文 14 / 中文 18，字型 Ubuntu
+-- ═══ GUI（Dear-ReGui）═══
+-- 分頁：Main / Box / Set；字體大小同 GTD 大廳（內容 英 14 / 中 16，分頁 英 14 / 中 18）
 local function fontSize() return cfg.Language == "en-us" and 14 or 16 end
 local function tabFontSize() return cfg.Language == "en-us" and 14 or 18 end
 
--- 內容區所有文字（勾選框 / 單選框標籤、分隔線標題、表格、按鈕、下拉、Console）
--- 統一改成語言字體大小，最後再單獨設定分頁標籤
+-- 內容區文字套用語言字體大小，最後設定分頁標籤
 local function applyFontSizes(tabs)
     if not Window then return end
     local root = Window.ContentFrame
@@ -934,8 +950,13 @@ rebuildGUI = function()
                 NoClose = true,   -- 用 RightShift 顯示/隱藏；要結束請按 Set 頁的「卸載腳本」
             })
         end)
-        if not okWin or not win then dlog("[ZOL] window failed: " .. tostring(win)); return end
+        if not okWin or not win then
+            warn("[ZOL] window failed: " .. tostring(win))
+            dlog("[ZOL] window failed: " .. tostring(win))
+            return
+        end
         Window = win
+        pcall(function() getgenv()._ZOL.UiReady = true end)
 
         -- 固定欄寬（退出 flex 平均分配；沒套用的欄自動填滿剩餘寬度）
         local function fixCol(col, widthPx)
@@ -997,32 +1018,104 @@ rebuildGUI = function()
         radio(CvM, "EnableDaily", "AutoDaily")
         radio(CvM, "EnableQuests", "AutoQuests")
 
-        CvM:Separator({ Text = t("SecGauntlet") })
+        CvM:Separator({ Text = t("SecAutomation") })
+        -- 用陣列（字典的預覽會顯示 key）；回呼拿到文字再對回值
+        local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") } }
+        local RAID_LEVELS = { { 3, t("RaidNightmare") }, { 4, t("RaidExtinction") } }
+        local GT_MODES = { { "Solo", t("GauntletSolo") }, { "Queue", t("GauntletQueue") } }
+        local function labelsOf(list)
+            local out = {}
+            for i, it in ipairs(list) do out[i] = it[2] end
+            return out
+        end
+        local function indexOf(list, value)
+            for i, it in ipairs(list) do if it[1] == value then return i end end
+            return 1
+        end
+        local function valueOf(list, label)
+            for _, it in ipairs(list) do if it[2] == label then return it[1] end end
+            return nil
+        end
+        local function curMode()
+            return autoModeOf()
+        end
+
+        local gtEls, raidEls, anyEls = {}, {}, {}
+        -- 依目前模式顯示對應選項（元素的 .Visible）
+        local function applyAutoVisible()
+            local m = curMode()
+            for _, el in ipairs(gtEls) do pcall(function() el.Visible = m == "Gauntlet" end) end
+            for _, el in ipairs(raidEls) do pcall(function() el.Visible = m == "Raid" end) end
+            for _, el in ipairs(anyEls) do pcall(function() el.Visible = m ~= "Off" end) end
+        end
+
         CvM:Radiobox({
-            Label = t("EnableGauntlet"), Value = cfg.GauntletFarm == true,
+            Label = t("AutoEnable"), Value = cfg.AutoEnabled == true,
             Callback = function(_, v)
                 pcall(function()
-                    cfg.GauntletFarm = v
+                    cfg.AutoEnabled = v == true
+                    applyAutoFlags()
                     farmTries, farmSentAt = 0, 0
-                    writeFarmFile()
                 end)
             end,
         })
         CvM:Combo({
-            Label = t("GauntletMode"), Selected = cfg.GauntletMode == "Queue" and "Queue" or "Solo",
-            Items = { Solo = t("GauntletSolo"), Queue = t("GauntletQueue") },
-            Callback = function(_, v) pcall(function() cfg.GauntletMode = v; writeFarmFile() end) end,
+            Label = t("AutoMode"), Items = labelsOf(AUTO_MODES), Selected = indexOf(AUTO_MODES, curMode()),
+            Callback = function(_, label)
+                pcall(function()
+                    local v = valueOf(AUTO_MODES, label) or "Off"
+                    cfg.AutoMode = v
+                    applyAutoFlags()
+                    farmTries, farmSentAt = 0, 0
+                end)
+                applyAutoVisible()
+            end,
         })
-        CvM:SliderInt({
+        -- 按鈕列：開始（略過倒數立即開局）| 儲存（寫 automation.json）
+        local autoBtns = CvM:Table({ MaxColumns = 2 })
+        local btnRow = autoBtns:NextRow()
+        btnRow:NextColumn():Button({
+            Text = t("AutoStart"), Size = UDim2.new(1, 0, 0, 26),
+            BackgroundColor3 = Color3.fromRGB(46, 160, 95),
+            Callback = function()
+                local m = autoModeOf()
+                if m == "Off" then dlog(t("AutoNeedMode")); return end
+                dlog(t("AutoStarting") .. m)
+                farmStartNow = true   -- 交給開局執行緒處理（不在 UI 執行緒送封包）
+            end,
+        })
+        btnRow:NextColumn():Button({
+            Text = t("AutoSave"), Size = UDim2.new(1, 0, 0, 26),
+            Callback = function()
+                local ok = saveAutomation()
+                dlog(ok and (t("AutoSaved") .. AUTO_PATH) or t("AutoSaveFailed"))
+            end,
+        })
+
+        raidEls[#raidEls + 1] = CvM:Combo({
+            Label = t("RaidLevel"), Items = labelsOf(RAID_LEVELS), Selected = indexOf(RAID_LEVELS, raidLevel()),
+            Callback = function(_, label)
+                pcall(function() cfg.RaidLevel = valueOf(RAID_LEVELS, label) or 3 end)
+            end,
+        })
+        gtEls[#gtEls + 1] = CvM:Combo({
+            Label = t("GauntletMode"), Items = labelsOf(GT_MODES),
+            Selected = indexOf(GT_MODES, cfg.GauntletMode == "Queue" and "Queue" or "Solo"),
+            Callback = function(_, label)
+                pcall(function() cfg.GauntletMode = valueOf(GT_MODES, label) or "Solo" end)
+            end,
+        })
+        gtEls[#gtEls + 1] = CvM:SliderInt({
             Label = t("GauntletWave"), Value = math.clamp(tonumber(cfg.GauntletWave) or 30, 5, 150),
             Minimum = 5, Maximum = 150, Format = "%d",
-            Callback = function(_, v) pcall(function() cfg.GauntletWave = math.clamp(math.floor(v / 5 + 0.5) * 5, 5, 150); writeFarmFile() end) end,
+            Callback = function(_, v) pcall(function() cfg.GauntletWave = math.clamp(math.floor(v / 5 + 0.5) * 5, 5, 150) end) end,
         })
-        CvM:SliderInt({
+        anyEls[#anyEls + 1] = CvM:SliderInt({
             Label = t("GauntletStartDelay"), Value = math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),
             Minimum = 3, Maximum = 60, Format = "%d s",
             Callback = function(_, v) pcall(function() cfg.GauntletStartDelay = v end) end,
         })
+        applyAutoVisible()
         end)
 
         -- ══════════ Box ══════════
@@ -1090,14 +1183,14 @@ rebuildGUI = function()
                     if cfg.Language ~= code then
                         cfg.Language = code
                         saveConfig()
-                        task.defer(function() pcall(rebuildGUI) end)
+                        runOnUi(rebuildGUI)
                     end
                 end)
             end,
         })
         end)
 
-        -- 主題：ThemeConfigs 的值是設定表，下拉選單要用「名稱 → 名稱」的字串字典
+        -- 主題下拉要用「名稱 → 名稱」字典
         safe("Set/Theme", function()
         if type(ReGui.ThemeConfigs) ~= "table" then return end
         local themeItems = {}
@@ -1160,11 +1253,11 @@ uiConn = UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-pcall(rebuildGUI)
+if not ReGui then warn("[ZOL] ReGui 載入失敗，大廳介面無法建立") end
+runOnUi(rebuildGUI)
 
--- Console 寫入迴圈：在載入腳本的執行器執行緒內啟動（保有 UI 權限），
--- 只做 UI 寫入、絕不呼叫遊戲函式，避免權限被降
-task.spawn(function()
+-- Console 寫入迴圈（由 UI 執行緒開出）
+runOnUi(function() task.spawn(function()
     while not _unloaded do
         task.wait(0.2)
         if dbgConsole and #dbgPending > 0 then
@@ -1175,7 +1268,7 @@ task.spawn(function()
             end
         end
     end
-end)
+end) end)
 
 pcall(dlog, t("LoadedSuccess"))
 dlog(gymOnInput and "[ZOL] 已找到 Gym.onInput（走遊戲點擊流程）" or "[ZOL] 找不到 Gym.onInput，改用退回路徑")

@@ -7,7 +7,7 @@ This document lists all features and settings of the two Zombie Ops scripts:
 
 > [!NOTE]
 > * Gauntlet and other missions now start inside the same lobby server, and ending or leaving switches back to the lobby in place, with no teleport.
-> * Running the mission script in the lobby also loads the lobby script, and the mission script stays loaded, taking over ESP, aimbot, farming and the rest once a run starts.
+> * Running the mission script in the lobby also loads the lobby script; in the lobby the mission script only waits in the background, with no UI, ESP or leaderboard. When a Gauntlet run starts it shows its UI and takes over ESP, aimbot, farming and the rest, and it hides the UI again back in the lobby.
 > * The scene is detected from its contents (`ZY_Mission` / `ZY_Phase` / shop counter), not only the PlaceId.
 > * When a teleport does happen (for example into another mission place), the next load is queued automatically.
 > * The UI toggle key is **Right Shift**.
@@ -44,6 +44,7 @@ Zombies are rendered on the client from server snapshots. The ESP reads the game
 * **Label format**: one line above the box, `Level | Name | Distance [HP]`, built from the Name / Distance / Health switches above:
   * Zombies: `Lv.5 | Runner | 23m [80%]` (the game only exposes a health ratio, so it shows a percentage).
   * Players: `Lv.39 | Player name | 23m [118]` (level from the player's Level attribute, HP is the character's current health).
+* **Show zombies**: on by default. Turn it off to draw players only; the ESP master switch still controls both.
 * **Show other players**: on by default. Draws other players in the player color (blue by default); you and dead players are not drawn, and players don't use VisCheck recoloring.
 * **Recolor when shootable (VisCheck)**: raycasts with the same collision group as the game's bullets and switches to the visible color when the target can be hit. Objects bullets pass through (such as glass) don't count as cover.
 * **Zombies in play**: shows the current zombie count; allied zombies (Thralls) are excluded from both drawing and the count.
@@ -194,6 +195,8 @@ When the cooldown or charge is ready and enough zombies are in range, presses th
 Takes over movement while in danger and walks to the nearest safe spot using `Humanoid:Move` (same as pressing movement keys): no teleport, no speed change. Control is handed back as soon as you are safe.
 * **Enable Auto Dodge**.
 * **Dodge telegraphed attacks**: reads the game's own danger list (the source of the on-screen "!" warnings): blast rings, acid, storms, pounce landings, boss beams / quakes / stomps, frost breath. Steps into green SAFE circles when they exist.
+  * **Straight-line strikes / charges** (Goliath's rake of line strikes, Progenitor's charge): the game registers these line telegraphs as a big circle with a radius of half the line length; the script reads the telegraph lane on the ground instead and uses its real width, so it only dodges when you stand in the lane and simply steps sideways out of it.
+  * **Laser-sight shots** (Lancer, Spiker; a red laser and a beep warn you when targeted): the game registers them as a circle centered on the gun tip with a radius of your distance + 6, which used to be skipped. The script now reads the aiming laser as a line. The laser follows you until it locks (0.35 s before a Lancer shot), so the script starts strafing 0.9 s before the shot; you are already moving when it locks and the round hits where you were. Spiker quills fly slowly (85 studs/s), so incoming ones in flight are side-stepped too.
 * **Melee dodge**:
   * `Keep distance` (default): backs off when in attack range.
   * `Only when attacking`: dodges the swing.
@@ -263,6 +266,14 @@ Once the target wave is held, sends LEAVE during the break between waves (credit
   * If you die, the results screen REPLAY restarts directly (no HQ trip).
   * REPLAY is not available mid-run, so restarting early always goes through HQ.
   * Farm settings are stored separately in `Tsetingnil_script/ZombieOps/gauntlet.json` (per player UserId) and shared with the lobby script.
+
+### Reconnect
+
+* **Auto reconnect to lobby on disconnect**: on by default. Based on the GTD anti-disconnect logic, it watches Roblox's disconnect ErrorPrompt.
+  * When the prompt appears, it waits for the internet to come back (checks every 5 s, up to 1 minute), re-arms the auto-continue queue and teleports back to the lobby.
+  * After each teleport it checks whether the prompt is gone after 10, 20, 35, 55, 75, 90, 120 and 150 s, retrying up to 8 times.
+  * Mission servers are reserved servers and can't be rejoined in place, so it always returns to the lobby; if the Gauntlet farm is on, the lobby confirm dialog and auto start run as usual.
+  * Works in the lobby and in missions (the script stays resident in the lobby). Kicks (e.g. by anti-cheat) also show the prompt and trigger a reconnect.
 
 ---
 

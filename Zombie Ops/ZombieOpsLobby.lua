@@ -39,7 +39,7 @@ do
     local clearFn = clear_teleport_queue or clearteleportqueue
         or (type(syn) == "table" and syn.clear_teleport_queue)
     local env = getgenv()
-    if typeof(queueFn) == "function" then
+    if typeof(queueFn) == "function" and not env._ZO_TPQueued then
         if typeof(clearFn) == "function" then
             pcall(clearFn)
             env._ZO_TPQueued = nil

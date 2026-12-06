@@ -424,7 +424,10 @@ pcall(loadAutomation)
 applyAutoFlags()
 
 local farmSentAt, farmTries = 0, 0
-local farmStartNow = false   -- 「開始」按鈕：略過確認倒數立即開局
+local farmStartNow = false
+-- 開局是否已「上膛」：只有兩種來源 —— 回到大廳時 automation.json 的 Enabled 為 true（file），或按下「開始」（manual）。
+-- 介面上切換下拉 / 總開關不會觸發確認視窗
+local farmArmed, farmArmSource = false, nil
 
 -- ═══ 開局確認視窗 ═══
 -- 倒數結束自動開局；確認 = 立即開局，取消 = 關閉總開關並存檔
@@ -561,7 +564,7 @@ local function showFarmConfirm(seconds)
 
     local deadline = os.clock() + seconds
     while decided == nil do
-        if _unloaded or cfg.AutoEnabled ~= true or autoModeOf() == "Off" then decided = "off"; break end
+        if _unloaded or not farmArmed or autoModeOf() == "Off" then decided = "off"; break end
         if farmStartNow then decided = "confirm"; break end
         local left = math.max(0, math.ceil(deadline - os.clock()))
         okBtn.Text = string.format("%s (%d)", t("FarmDlgConfirm"), left)
@@ -586,50 +589,71 @@ local function startFarmThread()
     farmThreadStarted = true
     task.spawn(function()
         -- 每次回到大廳重新計次並跳確認視窗；任務中不送開局
-        local wasLobby = false
+        local wasLobby, firstLoop = false, true
         while not _unloaded do
             task.wait(0.5)
             local lobbyNow = inLobbyState()
             if lobbyNow and not wasLobby then
+                -- 回到大廳：直接讀 automation.json 判斷要不要自動開局（不看介面狀態）
                 farmTries, farmSentAt = 0, 0
+                local rec = readAutoAll()[FARM_UID]
+                local fileOn = type(rec) == "table" and rec.Enabled == true and (rec.Mode == "Gauntlet" or rec.Mode == "Raid")
+                if fileOn then
+                    pcall(loadAutomation)
+                    applyAutoFlags()
+                    farmArmed, farmArmSource = true, "file"
+                    dlog("[自動化] automation.json Enabled = true，自動開局：" .. autoModeOf())
+                    if firstLoop == false and rebuildGUI then runOnUi(rebuildGUI) end   -- 原地回大廳：介面同步檔案內容
+                else
+                    farmArmed, farmArmSource = false, nil
+                end
             end
+            firstLoop = false
             wasLobby = lobbyNow
             if not lobbyNow then
+                farmArmed, farmArmSource = false, nil
                 if farmStartNow then farmStartNow = false; dlog(t("AutoNotLobby")) end
                 continue
             end
-            -- 「開始」按鈕：重新計次、略過確認倒數
-            local startNow = farmStartNow
-            if startNow then farmTries, farmSentAt = 0, 0 end
-            -- 總開關開才自動開局；「開始」按鈕不看總開關
-            local active = cfg.AutoEnabled == true or startNow
-            local doGt = active and autoModeOf() == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
-            local doRaid = active and autoModeOf() == "Raid" and RaidRemote ~= nil
+            -- 「開始」按鈕：上膛並重新計次（一樣跳確認視窗）
+            if farmStartNow then
+                farmStartNow = false
+                farmArmed, farmArmSource = true, "manual"
+                farmTries, farmSentAt = 0, 0
+            end
+            local mode = autoModeOf()
+            local doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
+            local doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
             if (doGt or doRaid) and farmTries < 5
                 and (farmSentAt == 0 or os.clock() - farmSentAt >= 25) then
                 local tag = doRaid and "[Raid]" or "[Gauntlet]"
-                if farmTries == 0 and not startNow then
-                    dlog(string.format("%s 掛機開啟：跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
+                if farmTries == 0 then
+                    dlog(string.format("%s 跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
                     local okD, r = pcall(showFarmConfirm, tonumber(cfg.GauntletStartDelay) or 10)
                     if not okD then
                         dlog(tag .. " 確認視窗建立失敗，直接開局：" .. tostring(r))
                         r = "confirm"
                     end
                     if r == "cancel" then
-                        cfg.AutoEnabled = false   -- 取消 = 關閉總開關（保留選擇的模式）
-                        applyAutoFlags()
-                        saveAutomation()   -- 取消要持久，否則下次回大廳又會自動開局
+                        local src = farmArmSource
+                        farmArmed, farmArmSource = false, nil
+                        if src == "file" then
+                            -- 自動開局被取消：關閉總開關並存檔，否則下次回大廳又會自動開局
+                            cfg.AutoEnabled = false
+                            applyAutoFlags()
+                            saveAutomation()
+                            if rebuildGUI then runOnUi(rebuildGUI) end
+                        end
                         dlog(t(doRaid and "RaidCancelled" or "FarmCancelled"))
-                        if rebuildGUI then runOnUi(rebuildGUI) end
                         continue
                     elseif r ~= "confirm" then
                         continue
                     end
                 end
-                -- 確認視窗期間設定可能被改：重新判斷
-                active = cfg.AutoEnabled == true or startNow
-                doGt = active and autoModeOf() == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
-                doRaid = active and autoModeOf() == "Raid" and RaidRemote ~= nil
+                -- 確認視窗期間可能被取消上膛或改模式：重新判斷
+                mode = autoModeOf()
+                doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
+                doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
                 farmStartNow = false
                 if not (doGt or doRaid) then continue end
                 farmTries += 1
@@ -639,9 +663,9 @@ local function startFarmThread()
                     dlog(string.format("[Raid] 送出加入突襲 難度 %d（第 %d 次）", lv, farmTries))
                     pcall(function() RaidRemote:FireServer("Join", lv) end)
                 else
-                    local mode = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
-                    dlog(string.format("[Gauntlet] 送出開局 %s %s（第 %d 次）", mode, TRIALS_KEY, farmTries))
-                    pcall(function() PlayRemote:FireServer(mode, TRIALS_KEY, 1) end)
+                    local gm = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
+                    dlog(string.format("[Gauntlet] 送出開局 %s %s（第 %d 次）", gm, TRIALS_KEY, farmTries))
+                    pcall(function() PlayRemote:FireServer(gm, TRIALS_KEY, 1) end)
                 end
             end
         end
@@ -1056,6 +1080,25 @@ rebuildGUI = function()
             for _, it in ipairs(list) do if it[2] == label then return it[1] end end
             return nil
         end
+        -- ReGui Combo 回呼：建立時是 (索引, 文字)，從選單選是 (文字, 文字) → 一律取文字
+        local function comboLabel(a, b)
+            if type(b) == "string" then return b end
+            return a
+        end
+        -- 直接讀控制項目前的值（不依賴回呼）：Combo.Value = 顯示文字、Radiobox.Value = 布林
+        local ctl: any = {}
+        local function syncFromControls()
+            pcall(function()
+                if ctl.enable and type(ctl.enable.Value) == "boolean" then cfg.AutoEnabled = ctl.enable.Value end
+                local m = ctl.mode and valueOf(AUTO_MODES, ctl.mode.Value)
+                if m then cfg.AutoMode = m end
+                local lv = ctl.raid and valueOf(RAID_LEVELS, ctl.raid.Value)
+                if lv then cfg.RaidLevel = lv end
+                local gm = ctl.gt and valueOf(GT_MODES, ctl.gt.Value)
+                if gm then cfg.GauntletMode = gm end
+                applyAutoFlags()
+            end)
+        end
         local function curMode()
             return autoModeOf()
         end
@@ -1069,24 +1112,22 @@ rebuildGUI = function()
             for _, el in ipairs(anyEls) do pcall(function() el.Visible = m ~= "Off" end) end
         end
 
-        CvM:Radiobox({
+        -- 總開關 / 模式只改設定，不觸發確認視窗（要按「開始」或存檔後回大廳）
+        ctl.enable = CvM:Radiobox({
             Label = t("AutoEnable"), Value = cfg.AutoEnabled == true,
             Callback = function(_, v)
                 pcall(function()
                     cfg.AutoEnabled = v == true
                     applyAutoFlags()
-                    farmTries, farmSentAt = 0, 0
                 end)
             end,
         })
-        CvM:Combo({
+        ctl.mode = CvM:Combo({
             Label = t("AutoMode"), Items = labelsOf(AUTO_MODES), Selected = indexOf(AUTO_MODES, curMode()),
-            Callback = function(_, label)
+            Callback = function(_, a, b)
                 pcall(function()
-                    local v = valueOf(AUTO_MODES, label) or "Off"
-                    cfg.AutoMode = v
-                    applyAutoFlags()
-                    farmTries, farmSentAt = 0, 0
+                    local v = valueOf(AUTO_MODES, comboLabel(a, b))
+                    if v then cfg.AutoMode = v; applyAutoFlags() end
                 end)
                 applyAutoVisible()
             end,
@@ -1098,33 +1139,37 @@ rebuildGUI = function()
             Text = t("AutoStart"), Size = UDim2.new(1, 0, 0, 26),
             BackgroundColor3 = Color3.fromRGB(46, 160, 95),
             Callback = function()
+                syncFromControls()
                 local m = autoModeOf()
                 if m == "Off" then dlog(t("AutoNeedMode")); return end
                 dlog(t("AutoStarting") .. m)
-                farmStartNow = true   -- 交給開局執行緒處理（不在 UI 執行緒送封包）
+                farmStartNow = true   -- 交給開局執行緒：跳確認視窗後開局
             end,
         })
         btnRow:NextColumn():Button({
             Text = t("AutoSave"), Size = UDim2.new(1, 0, 0, 26),
             Callback = function()
+                syncFromControls()
                 local ok = saveAutomation()
                 dlog(ok and (t("AutoSaved") .. AUTO_PATH) or t("AutoSaveFailed"))
             end,
         })
 
-        raidEls[#raidEls + 1] = CvM:Combo({
+        ctl.raid = CvM:Combo({
             Label = t("RaidLevel"), Items = labelsOf(RAID_LEVELS), Selected = indexOf(RAID_LEVELS, raidLevel()),
-            Callback = function(_, label)
-                pcall(function() cfg.RaidLevel = valueOf(RAID_LEVELS, label) or 3 end)
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(RAID_LEVELS, comboLabel(a, b)); if v then cfg.RaidLevel = v end end)
             end,
         })
-        gtEls[#gtEls + 1] = CvM:Combo({
+        raidEls[#raidEls + 1] = ctl.raid
+        ctl.gt = CvM:Combo({
             Label = t("GauntletMode"), Items = labelsOf(GT_MODES),
             Selected = indexOf(GT_MODES, cfg.GauntletMode == "Queue" and "Queue" or "Solo"),
-            Callback = function(_, label)
-                pcall(function() cfg.GauntletMode = valueOf(GT_MODES, label) or "Solo" end)
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(GT_MODES, comboLabel(a, b)); if v then cfg.GauntletMode = v end end)
             end,
         })
+        gtEls[#gtEls + 1] = ctl.gt
         gtEls[#gtEls + 1] = CvM:SliderInt({
             Label = t("GauntletWave"), Value = math.clamp(tonumber(cfg.GauntletWave) or 30, 5, 150),
             Minimum = 5, Maximum = 150, Format = "%d",

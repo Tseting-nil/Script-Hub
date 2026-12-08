@@ -144,7 +144,7 @@ local i18n = {
         SecRebirth = "自動重生", EnableRebirth = "啟用自動重生",
         TabRewards = "獎勵 / 箱子",
         SecDaily = "每日登入獎勵", EnableDaily = "自動領取每日登入獎勵",
-        SecQuests = "每日 / 每週任務", EnableQuests = "自動領取已完成的任務獎勵",
+        SecQuests = "每日 / 每週 / 公會任務", EnableQuests = "自動領取已完成的任務 / 公會任務獎勵",
         SecCrates = "自動開箱", EnableCrates = "自動開啟已持有的箱子",
         CrateInterval = "每次開箱間隔",
         CrateTiers = "要開啟的箱子種類",
@@ -181,7 +181,7 @@ local i18n = {
         SecRebirth = "Auto Rebirth", EnableRebirth = "Enable auto rebirth",
         TabRewards = "Rewards / Crates",
         SecDaily = "Daily Login Reward", EnableDaily = "Auto-claim daily login reward",
-        SecQuests = "Daily / Weekly Challenges", EnableQuests = "Auto-claim completed challenge rewards",
+        SecQuests = "Daily / Weekly / Guild Quests", EnableQuests = "Auto-claim completed challenge / guild quest rewards",
         SecCrates = "Auto Open Crates", EnableCrates = "Auto-open crates you hold",
         CrateInterval = "Delay between crates",
         CrateTiers = "Crate types to open",
@@ -232,13 +232,14 @@ pcall(function() VirtualInput = require(Client.VirtualInput) end)
 pcall(function() GymRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Gym", 5) end)
 
 -- 獎勵 / 箱子設定（唯讀）
-local RewardsRemote, ShopRemote, LootRemote, LootCfg, RewardsCfg = nil, nil, nil, nil, nil
+local RewardsRemote, ShopRemote, LootRemote, GuildRemote, LootCfg, RewardsCfg = nil, nil, nil, nil, nil, nil
 pcall(function()
     local remotes = RS:WaitForChild("Remotes", 5)
     if not remotes then return end
     RewardsRemote = remotes:WaitForChild("Rewards", 5)
     ShopRemote = remotes:WaitForChild("Shop", 5)
     LootRemote = remotes:FindFirstChild("Loot")
+    GuildRemote = remotes:FindFirstChild("Guild")
 end)
 pcall(function() LootCfg = require(RS.Shared.Config.Loot) end)
 pcall(function() RewardsCfg = require(RS.Shared.Config.Rewards) end)
@@ -793,36 +794,77 @@ local function dailyStep()
     dlog(string.format("[Daily] 送出每日獎勵領取 (第 %d 次，第 %s 天)", dailyTries, tostring(LP:GetAttribute("DailyNext"))))
 end
 
--- ═══ 每日 / 每週 / Vault 任務 ═══
--- Challenges 屬性(JSON) 已完成未領取 → Quest；每筆最多 3 次，間隔 6 秒
+-- ═══ 每日 / 每週 / Vault / 公會任務 ═══
+-- Challenges 屬性(JSON) 已完成未領取 → Rewards:FireServer("Quest", kind, id)
+-- GuildQuests 屬性(JSON) 已完成未領取 → Guild:FireServer("Claim", idx)
+-- 每筆最多 3 次，間隔 6 秒
 local questSent: { [string]: { t: number, n: number } } = {}
 local nextQuestCheck = 0
 
 local function questStep()
     local now = os.clock()
-    if not cfg.AutoQuests or not RewardsRemote or now < nextQuestCheck then return end
+    if not cfg.AutoQuests or now < nextQuestCheck then return end
     nextQuestCheck = now + 1.5
-    local okJ, state = pcall(HttpService.JSONDecode, HttpService, LP:GetAttribute("Challenges") or "")
-    if not okJ or type(state) ~= "table" then return end
-    local kinds = (RewardsCfg and type(RewardsCfg.Kinds) == "table" and RewardsCfg.Kinds) or { "Daily", "Weekly", "Vault" }
-    for _, kind in ipairs(kinds) do
-        local list = state[kind]
-        if type(list) == "table" then
-            for _, e in ipairs(list) do
-                if type(e) == "table" and e[1] ~= nil then
-                    local key = tostring(kind) .. ":" .. tostring(e[1])
-                    if e[4] == true then
-                        questSent[key] = nil
-                    elseif e[3] == true then
-                        local rec = questSent[key]
-                        if not rec then rec = { t = -100, n = 0 }; questSent[key] = rec end
-                        if rec.n < 3 and now - rec.t >= 6 then
-                            rec.n += 1
-                            rec.t = now
-                            RewardsRemote:FireServer("Quest", kind, e[1])
-                            dlog(string.format("[Quest] 領取 %s #%s (第 %d 次)", tostring(kind), tostring(e[1]), rec.n))
-                            nextQuestCheck = now + 0.8   -- 一次只送一筆
-                            return
+
+    if RewardsRemote then
+        local okJ, state = pcall(HttpService.JSONDecode, HttpService, LP:GetAttribute("Challenges") or "")
+        if okJ and type(state) == "table" then
+            local kinds = (RewardsCfg and type(RewardsCfg.Kinds) == "table" and RewardsCfg.Kinds) or { "Daily", "Weekly", "Vault" }
+            for _, kind in ipairs(kinds) do
+                local list = state[kind]
+                if type(list) == "table" then
+                    for _, e in ipairs(list) do
+                        if type(e) == "table" and e[1] ~= nil then
+                            local key = tostring(kind) .. ":" .. tostring(e[1])
+                            if e[4] == true then
+                                questSent[key] = nil
+                            elseif e[3] == true then
+                                local rec = questSent[key]
+                                if not rec then rec = { t = -100, n = 0 }; questSent[key] = rec end
+                                if rec.n < 3 and now - rec.t >= 6 then
+                                    rec.n += 1
+                                    rec.t = now
+                                    RewardsRemote:FireServer("Quest", kind, e[1])
+                                    dlog(string.format("[Quest] 領取 %s #%s (第 %d 次)", tostring(kind), tostring(e[1]), rec.n))
+                                    nextQuestCheck = now + 0.8   -- 一次只送一筆
+                                    return
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if GuildRemote then
+        local guildId = LP:GetAttribute("GuildId")
+        if type(guildId) == "string" and guildId ~= "" then
+            local okG, gState = pcall(HttpService.JSONDecode, HttpService, LP:GetAttribute("GuildQuests") or "")
+            if okG and type(gState) == "table" and type(gState.List) == "table" then
+                local endsAt = tonumber(gState.Ends)
+                if endsAt == nil or workspace:GetServerTimeNow() < endsAt then
+                    for idx, q in ipairs(gState.List) do
+                        if type(q) == "table" then
+                            local key = string.format("Guild:%s:%d:%s", tostring(gState.Day or ""), idx, tostring(q.Key or ""))
+                            if q.Claimed == true then
+                                questSent[key] = nil
+                            else
+                                local need = tonumber(q.Need) or 0
+                                local have = tonumber(q.Have) or 0
+                                if need > 0 and have >= need then
+                                    local rec = questSent[key]
+                                    if not rec then rec = { t = -100, n = 0 }; questSent[key] = rec end
+                                    if rec.n < 3 and now - rec.t >= 6 then
+                                        rec.n += 1
+                                        rec.t = now
+                                        GuildRemote:FireServer("Claim", idx)
+                                        dlog(string.format("[Quest] 領取 Guild #%d %s (第 %d 次)", idx, tostring(q.Key or ""), rec.n))
+                                        nextQuestCheck = now + 0.8   -- 一次只送一筆
+                                        return
+                                    end
+                                end
+                            end
                         end
                     end
                 end

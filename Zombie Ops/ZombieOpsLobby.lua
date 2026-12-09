@@ -467,7 +467,7 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 79
+local EXPECTED_PLACE_VERSION = 80
 local BASELINE_HASHES = {
     Gym          = "92162:4ef02d26",
     VirtualInput = "1783:801e9f13",
@@ -479,7 +479,38 @@ local BASELINE_HASHES = {
 }
 -- @@GAMECHECK_BASELINE_END
 
+local ZOL_UPDATE_DATE = "2026/12/09"
+local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
+local function readSkipGate()
+    local ok, data = pcall(function()
+        if type(isfile) == "function" and type(readfile) == "function" and isfile(PRELOAD_SKIP_PATH) then
+            return HttpService:JSONDecode(readfile(PRELOAD_SKIP_PATH))
+        end
+        return nil
+    end)
+    return ok and type(data) == "table" and data.skip == true
+end
+
+local function writeSkipGate(val)
+    pcall(function()
+        if type(writefile) ~= "function" then return end
+        if type(makefolder) == "function" and type(isfolder) == "function" then
+            for _, p in ipairs({ "Tsetingnil_script", "Tsetingnil_script/ZombieOps" }) do
+                if not isfolder(p) then makefolder(p) end
+            end
+        end
+        writefile(PRELOAD_SKIP_PATH, HttpService:JSONEncode({
+            skip = val == true,
+            updatedAt = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+        }))
+    end)
+end
+
 local function runPreloadGate()
+    if readSkipGate() then
+        warn("[ZOLPreloadGate] 已設定跳過遊戲異動檢測（不建議）")
+        return true
+    end
     local isZh = (currentLang ~= "en")
     local hasBytecode = typeof(getscriptbytecode) == "function"
 
@@ -555,13 +586,13 @@ local function runPreloadGate()
         end
     end
 
-    -- 3. 判斷是否需要彈窗攔截
+    -- 3. 判斷是否需要彈窗攔截（已由 Client.Gym 確認場景，放寬 PlaceId 不擋）
     local curPlaceId = game.PlaceId
     local curVersion = game.PlaceVersion
-    local placeMismatch = (curPlaceId ~= EXPECTED_PLACE_ID)
-    local versionMismatch = (EXPECTED_PLACE_VERSION > 0 and curVersion ~= EXPECTED_PLACE_VERSION)
+    local placeMismatch = false
+    local versionMismatch = (EXPECTED_PLACE_VERSION > 0 and curVersion ~= EXPECTED_PLACE_VERSION and curPlaceId == EXPECTED_PLACE_ID)
     local versionConcern = versionMismatch and (not hasBytecode or not hasBaseline)
-    local severe = placeMismatch or (#missingModules > 0) or criticalChanged or versionConcern
+    local severe = (#missingModules > 0) or criticalChanged or versionConcern
     local hasAnyIssue = severe or (#changedModules > 0)
 
     if not hasAnyIssue then
@@ -612,7 +643,7 @@ local function runPreloadGate()
     runOnUi(function()
         local okWin, win = pcall(function()
             local W = ReGui:TabsWindow({
-                Title = (isZh and "Z日行動 大廳 - 啟動前安全檢測" or "Zombie Ops Lobby - Pre-Load Gate"),
+                Title = (isZh and "Z日行動 大廳 - 啟動前安全檢測" or "Zombie Ops Lobby - Pre-Load Gate") .. "  ·  " .. ZOL_UPDATE_DATE,
                 Size = UDim2.fromOffset(560, 420),
                 Theme = "DarkTheme",
                 NoScroll = true,
@@ -621,12 +652,13 @@ local function runPreloadGate()
             local tab = W:CreateTab({ Name = isZh and "安全檢測" or "Gate" })
             local cv = tab:ScrollingCanvas({ Fill = true })
 
-            cv:Separator({ Text = severe and (isZh and "建議取消載入" or "Cancel recommended") or (isZh and "可以載入（僅次要更新）" or "Safe to load") })
+            cv:Separator({ Text = isZh and "檢測結果" or "Check Result" })
             cv:Label({
                 Text = severe
-                    and (isZh and "偵測到關鍵模組或環境異常，尚未載入任何功能模組。建議先跑 ZombieOps_Dump.luau 檢查後再使用。"
-                        or "Critical modules or environment issues detected. Run ZombieOps_Dump.luau first.")
-                    or (isZh and "僅非核心功能模組有變動，通常仍可正常使用。" or "Only non-critical modules changed."),
+                    and (isZh and "檢測到遊戲異動或更新，為了帳號安全不得不暫停運行。\n你可以在底下勾選跳過檢測（不建議）。\n你可以直接找 https://tsetingnil.dpdns.org/discord 可以直接找到我，會盡快更新腳本。"
+                        or "Game changes or updates detected. Execution was paused for account safety.\nYou can check \"Skip check (not recommended)\" below.\nYou can reach me at https://tsetingnil.dpdns.org/discord and I will update the script as soon as possible.")
+                    or (isZh and "檢測到部分非核心模組更新，為了帳號安全已暫停確認。\n你可以在底下勾選跳過檢測（不建議）。\n你可以直接找 https://tsetingnil.dpdns.org/discord 可以直接找到我，會盡快更新腳本。"
+                        or "Non-critical module updates detected. Execution was paused for safety.\nYou can check \"Skip check (not recommended)\" below.\nYou can reach me at https://tsetingnil.dpdns.org/discord and I will update the script as soon as possible."),
                 TextWrapped = true,
             })
             cv:Label({ Text = table.concat(gameLines, "\n"), TextWrapped = true })
@@ -634,6 +666,15 @@ local function runPreloadGate()
             EnvCheck.RenderReGui(envReport, cv)
 
             cv:Separator({ Text = isZh and "選擇動作" or "Action" })
+            local skipChecked = false
+            cv:Checkbox({
+                Label = isZh and "跳過檢測（不建議）" or "Skip check (not recommended)",
+                Value = false,
+                Callback = function(_, v)
+                    skipChecked = (v == true)
+                    writeSkipGate(skipChecked)
+                end,
+            })
             cv:Button({
                 Text = isZh and "取消載入（建議）" or "Cancel (recommended)",
                 BackgroundColor3 = severe and Color3.fromRGB(170, 55, 55) or nil,
@@ -642,8 +683,12 @@ local function runPreloadGate()
             cv:Button({
                 Text = isZh and "仍要載入（本次）" or "Load anyway",
                 BackgroundColor3 = (not severe) and Color3.fromRGB(46, 160, 95) or nil,
-                Callback = function() decision = "load" end,
+                Callback = function()
+                    if skipChecked then writeSkipGate(true) end
+                    decision = "load"
+                end,
             })
+            cv:Label({ Text = (isZh and "上次更新：" or "Updated: ") .. ZOL_UPDATE_DATE })
             return W
         end)
         if okWin and win then
@@ -1475,7 +1520,7 @@ rebuildGUI = function()
         end
         local okWin, win = pcall(function()
             return ReGui:TabsWindow({
-                Title = "Zombie Ops Lobby  ·  " .. t("ConsoleTitle"),
+                Title = "Zombie Ops Lobby  ·  " .. t("ConsoleTitle") .. "  ·  " .. ZOL_UPDATE_DATE,
                 Size = UDim2.fromOffset(430, 440),
                 Theme = themeName,
                 NoScroll = true,
@@ -1765,6 +1810,11 @@ rebuildGUI = function()
         CvS:Separator({ Text = t("Configuration") })
         check(CvS, "AutoLoadConfig", "AutoLoadConfig")
         check(CvS, "DebugLog", "DebugLog")
+        CvS:Checkbox({
+            Label = (cfg.Language == "en-us") and "Skip Pre-Load Gate (not recommended)" or "跳過啟動安全檢測（不建議）",
+            Value = readSkipGate(),
+            Callback = function(_, v) writeSkipGate(v == true) end,
+        })
         end)
 
         safe("Set/Console", function()

@@ -1810,10 +1810,28 @@ rebuildGUI = function()
         CvS:Separator({ Text = t("Configuration") })
         check(CvS, "AutoLoadConfig", "AutoLoadConfig")
         check(CvS, "DebugLog", "DebugLog")
+        local isEn = (cfg.Language == "en-us")
         CvS:Checkbox({
-            Label = (cfg.Language == "en-us") and "Skip Pre-Load Gate (not recommended)" or "跳過啟動安全檢測（不建議）",
+            Label = isEn and "Skip Pre-Load Gate (not recommended)" or "跳過啟動安全檢測（不建議）",
             Value = readSkipGate(),
             Callback = function(_, v) writeSkipGate(v == true) end,
+        })
+        local GateRow = CvS:Row({ Expanded = true })
+        GateRow:Button({
+            Text = isEn and "Enable Check (rec.)" or "開啟檢測（建議）",
+            Callback = function()
+                writeSkipGate(false)
+                dlog(isEn and "[Gate] Pre-Load Gate enabled" or "[安全檢測] 已開啟啟動前安全檢測")
+                runOnUi(rebuildGUI)
+            end,
+        })
+        GateRow:Button({
+            Text = isEn and "Disable Check (not rec.)" or "關閉檢測（不建議）",
+            Callback = function()
+                writeSkipGate(true)
+                dlog(isEn and "[Gate] Pre-Load Gate disabled" or "[安全檢測] 已關閉啟動前安全檢測（不建議）")
+                runOnUi(rebuildGUI)
+            end,
         })
         end)
 

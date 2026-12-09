@@ -225,6 +225,452 @@ local Client = LP:WaitForChild("PlayerScripts"):WaitForChild("Client", 10)
 if not Client or not Client:FindFirstChild("Gym") then return end
 -- 任務可能在大廳伺服器原地開局；任務中各功能自行判斷條件，開局只在 ZY_Phase = "Lobby"
 
+-- ═══ 執行器環境檢測與遊戲異動檢測（檔案檢測）═══
+local EnvCheck = {}
+do
+    local function isFn(v)
+        return type(v) == "function"
+    end
+
+    local function global(name)
+        local ok, v = pcall(function()
+            return getfenv(0)[name]
+        end)
+        return ok and v or nil
+    end
+
+    local CATALOG = {
+        { Id = "getgenv", Label = "getgenv", Test = function()
+            return isFn(global("getgenv")) and type(getgenv()) == "table"
+        end },
+        { Id = "loadstring", Label = "loadstring", Test = function()
+            local f = isFn(global("loadstring")) and loadstring("return 1")
+            return f ~= nil and f() == 1
+        end },
+        { Id = "HttpGet", Label = "game:HttpGet / request", Test = function()
+            local ok, f = pcall(function()
+                return game.HttpGet
+            end)
+            if ok and f ~= nil then return true end
+            local synTbl, fluxTbl = global("syn"), global("fluxus")
+            return isFn(global("request")) or isFn(global("http_request"))
+                or (type(synTbl) == "table" and isFn(synTbl.request))
+                or (type(fluxTbl) == "table" and isFn(fluxTbl.request))
+        end },
+        { Id = "gethui", Label = "gethui", Test = function()
+            return isFn(global("gethui"))
+        end },
+        { Id = "file", Label = "writefile / readfile / isfile", Test = function()
+            if not (isFn(global("writefile")) and isFn(global("readfile")) and isFn(global("isfile"))) then
+                return false
+            end
+            local path = "envcheck_probe.txt"
+            local ok = pcall(writefile, path, "ok")
+            local same = ok and isfile(path) and readfile(path) == "ok"
+            if isFn(global("delfile")) then
+                pcall(delfile, path)
+            end
+            return same
+        end },
+        { Id = "folder", Label = "makefolder / isfolder", Test = function()
+            return isFn(global("makefolder")) and isFn(global("isfolder"))
+        end },
+        { Id = "debug", Label = "debug.getupvalues / info", Test = function()
+            local d = global("debug")
+            return type(d) == "table" and isFn(d.getupvalues) and isFn(d.info)
+        end },
+        { Id = "getscriptbytecode", Label = "getscriptbytecode", Test = function()
+            return isFn(global("getscriptbytecode"))
+        end },
+        { Id = "queue_on_teleport", Label = "queue_on_teleport", Test = function()
+            local g = isFn(global("getgenv")) and getgenv() or nil
+            local synTbl = global("syn")
+            local fluxTbl = global("fluxus")
+            return isFn(global("queue_on_teleport"))
+                or isFn(global("queueonteleport"))
+                or (type(g) == "table" and (isFn(g.queue_on_teleport) or isFn(g.queueonteleport)))
+                or (type(synTbl) == "table" and (isFn(synTbl.queue_on_teleport) or isFn(synTbl.queueonteleport)))
+                or (type(fluxTbl) == "table" and (isFn(fluxTbl.queue_on_teleport) or isFn(fluxTbl.queueonteleport)))
+        end },
+    }
+    local CATALOG_BY_ID = {}
+    for _, c in ipairs(CATALOG) do
+        CATALOG_BY_ID[c.Id] = c
+    end
+
+    local TEXT = {
+        zh = {
+            ok = "可用", missing = "缺少", missingReq = "缺少（必要）", available = "%d / %d 項可用",
+            tab = "環境", caption = "執行器環境檢測", cannot = "無法執行", close = "關閉",
+            cannotBody = "此執行器缺少必要功能，腳本已停止，沒有修改任何遊戲狀態。請改用支援上述必要項目的執行器。",
+            notifyBlocked = "執行器缺少必要功能，腳本未執行",
+            subtitle = "環境檢測",
+        },
+        en = {
+            ok = "OK", missing = "Missing", missingReq = "MISSING (required)", available = "%d / %d available",
+            tab = "Environment", caption = "Executor check", cannot = "Cannot run", close = "Close",
+            cannotBody = "This executor lacks a required feature. The script stopped without changing anything in the game. Use an executor that supports the required items above.",
+            notifyBlocked = "Missing a required executor feature - script not started",
+            subtitle = "Environment check",
+        },
+    }
+
+    local function executorName()
+        local name = "?"
+        pcall(function()
+            if isFn(global("identifyexecutor")) then
+                local n, v = identifyexecutor()
+                name = tostring(n) .. (v and (" " .. tostring(v)) or "")
+            elseif isFn(global("getexecutorname")) then
+                name = tostring(getexecutorname())
+            end
+        end)
+        return name
+    end
+
+    local function pick(note, lang)
+        if type(note) == "table" then
+            return note[lang] or note.zh or note.en
+        end
+        return note
+    end
+
+    function EnvCheck.Run(opts)
+        opts = opts or {}
+        local lang = opts.Language == "en" and "en" or "zh"
+        local envRes = {
+            Language = lang,
+            Executor = executorName(),
+            Checks = {},
+            Missing = {},
+            Passed = 0,
+            Total = 0,
+            Blocked = false,
+        }
+        local function add(id, label, required, test, note)
+            local ok, result = pcall(test)
+            local pass = ok and result == true
+            table.insert(envRes.Checks, { Id = id, Label = label, Required = required, Ok = pass, Note = note })
+            envRes.Total = envRes.Total + 1
+            if pass then
+                envRes.Passed = envRes.Passed + 1
+            else
+                envRes.Missing[id] = true
+                if required then
+                    envRes.Blocked = true
+                end
+            end
+        end
+        local notes = opts.Notes or {}
+        local function fromCatalog(id, required)
+            local c = CATALOG_BY_ID[id]
+            if not c then return end
+            add(c.Id, c.Label, required, c.Test, pick(notes[id], lang) or pick(c.Note, lang))
+        end
+        for _, id in ipairs(opts.Required or {}) do
+            fromCatalog(id, true)
+        end
+        for _, id in ipairs(opts.Optional or {}) do
+            fromCatalog(id, false)
+        end
+        for _, c in ipairs(opts.Custom or {}) do
+            add(c.Id, pick(c.Label, lang) or c.Id, c.Required == true, c.Test, pick(c.Note, lang))
+        end
+        return envRes
+    end
+
+    function EnvCheck.RenderReGui(envRes, canvas)
+        local L = TEXT[envRes.Language] or TEXT.zh
+        canvas:Separator({ Text = L.caption .. " (" .. envRes.Executor .. " · " .. string.format(L.available, envRes.Passed, envRes.Total) .. ")" })
+        local lines = {}
+        for _, c in ipairs(envRes.Checks) do
+            local state = c.Ok and L.ok or (c.Required and L.missingReq or L.missing)
+            lines[#lines + 1] = string.format("[%s] %s%s", state, c.Label,
+                (not c.Ok and c.Note) and (" - " .. c.Note) or "")
+        end
+        canvas:Label({ Text = table.concat(lines, "\n"), TextWrapped = true })
+        if envRes.Blocked then
+            canvas:Separator({ Text = L.cannot })
+            canvas:Label({ Text = L.cannotBody, TextWrapped = true })
+        end
+    end
+
+    function EnvCheck.ShowBlocked(envRes, opts)
+        opts = opts or {}
+        local L = TEXT[envRes.Language] or TEXT.zh
+        local missingList = {}
+        for _, c in ipairs(envRes.Checks) do
+            if c.Required and not c.Ok then
+                missingList[#missingList + 1] = c.Label
+            end
+        end
+        warn(string.format("[EnvCheck] %s：%s (%s) · %s",
+            tostring(opts.Title or "Script"),
+            L.notifyBlocked,
+            table.concat(missingList, ", "),
+            tostring(envRes.Executor)))
+
+        if not ReGui or envRes.Missing.loadstring or envRes.Missing.HttpGet then
+            return nil
+        end
+
+        runOnUi(function()
+            local okWin, win = pcall(function()
+                return ReGui:TabsWindow({
+                    Title = (opts.Title or "EnvCheck") .. " - " .. L.subtitle,
+                    Size = UDim2.fromOffset(540, 380),
+                    Theme = "DarkTheme",
+                    NoScroll = true,
+                })
+            end)
+            if not okWin or not win then return end
+            local tab = win:CreateTab({ Name = L.tab })
+            local cv = tab:ScrollingCanvas({ Fill = true })
+            EnvCheck.RenderReGui(envRes, cv)
+            cv:Button({
+                Text = L.close,
+                Callback = function()
+                    pcall(function() win:Close() end)
+                end,
+            })
+        end)
+        return true
+    end
+end
+
+local envReport = EnvCheck.Run({
+    Language = currentLang,
+    Required = { "getgenv", "loadstring", "HttpGet", "gethui" },
+    Optional = { "file", "folder", "debug", "getscriptbytecode", "queue_on_teleport" },
+    Notes = {
+        getgenv = { zh = "腳本核心狀態管理與防重複執行", en = "required for script state and cleanup" },
+        loadstring = { zh = "無法載入 ReGui 與遠端腳本", en = "cannot load ReGui and remote scripts" },
+        HttpGet = { zh = "無法下載 ReGui 與外部資源", en = "cannot fetch ReGui or external resources" },
+        gethui = { zh = "無法安全掛載介面", en = "cannot mount UI safely" },
+        file = { zh = "無法儲存／載入 lobby.json 與 automation.json", en = "cannot save/load lobby.json or automation.json" },
+        folder = { zh = "無法自動建立配置資料夾", en = "cannot create config folders" },
+        debug = { zh = "無法讀取 Gym.onInput upvalue（改用退回點擊路徑）", en = "cannot inspect Gym.onInput upvalue (uses fallback clicks)" },
+        getscriptbytecode = { zh = "遊戲異動檢測略過腳本雜湊比對（只比對版本與遠程）", en = "game check skips script hash comparison" },
+        queue_on_teleport = { zh = "傳送後無法自動重新載入腳本", en = "cannot auto-reload script after teleport" },
+    },
+})
+
+if envReport.Blocked then
+    EnvCheck.ShowBlocked(envReport, {
+        Title = currentLang == "en" and "Zombie Ops Lobby" or "Z日行動 大廳",
+    })
+    UiQ.stop = true
+    return
+end
+
+-- ═══ TTK 風格 Pre-Load Gate（主要模組雜湊 + 遠程存在性檢測，避免遊戲更新觸發異常）═══
+-- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
+-- @@GAMECHECK_BASELINE_BEGIN
+local EXPECTED_PLACE_ID = 137591092988284
+local EXPECTED_PLACE_VERSION = 79
+local BASELINE_HASHES = {
+    Gym          = "92162:4ef02d26",
+    VirtualInput = "1783:801e9f13",
+    Strength     = "20749:a228dbb7",
+    Robux        = "23146:007b4304",
+    Missions     = "23319:c18175bf",
+    Loot         = "7004:c7f2e212",
+    Rewards      = "5812:99727ff6",
+}
+-- @@GAMECHECK_BASELINE_END
+
+local function runPreloadGate()
+    local isZh = (currentLang ~= "en")
+    local hasBytecode = typeof(getscriptbytecode) == "function"
+
+    local function fnv1aHex(str)
+        local hash = 0x811C9DC5
+        local bxor = bit32.bxor
+        for i = 1, #str do
+            hash = bxor(hash, string.byte(str, i))
+            local lo = hash % 65536
+            local hi = math.floor(hash / 65536)
+            local pLo = lo * 0x0193
+            local pHi = hi * 0x0193 + lo * 0x0100 + math.floor(pLo / 65536)
+            hash = (pHi % 65536) * 65536 + (pLo % 65536)
+        end
+        return string.format("%d:%08x", #str, hash)
+    end
+
+    local function findBySegments(root, segments)
+        local cur = root
+        for _, seg in ipairs(segments) do
+            if not cur then return nil end
+            cur = cur:FindFirstChild(seg)
+        end
+        return cur
+    end
+
+    -- 1. 關鍵與功能模組檢查（僅 FindFirstChild，不額外 require）
+    local moduleSpecs = {
+        { key = "Gym",          critical = true,  hash = true, root = Client, segs = { "Gym" } },
+        { key = "VirtualInput", critical = true,  hash = true, root = Client, segs = { "VirtualInput" } },
+        { key = "Strength",     critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Strength" } },
+        { key = "Robux",        critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Robux" } },
+        { key = "Missions",     critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Missions" } },
+        { key = "Loot",         critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Loot" } },
+        { key = "Rewards",      critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Rewards" } },
+    }
+
+    local missingModules = {}
+    local changedModules = {}
+    local criticalChanged = false
+    local hasBaseline = next(BASELINE_HASHES) ~= nil
+
+    for _, spec in ipairs(moduleSpecs) do
+        local inst = spec.root and findBySegments(spec.root, spec.segs) or nil
+        if not inst then
+            missingModules[#missingModules + 1] = spec.key .. (spec.critical and " [CRITICAL]" or "")
+            if spec.critical then criticalChanged = true end
+        elseif spec.hash and hasBytecode then
+            local base = BASELINE_HASHES[spec.key]
+            if base then
+                local okB, bc = pcall(getscriptbytecode, inst)
+                if okB and type(bc) == "string" and #bc > 0 then
+                    local cur = fnv1aHex(bc)
+                    if cur ~= base then
+                        if spec.critical then
+                            criticalChanged = true
+                            changedModules[#changedModules + 1] = string.format("%s (%s -> %s)%s", spec.key, base, cur, isZh and " [關鍵模組已變更!]" or " [CRITICAL CHANGED!]")
+                        else
+                            changedModules[#changedModules + 1] = string.format("%s (%s -> %s)%s", spec.key, base, cur, isZh and " [功能模組更新]" or " [module updated]")
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. 關鍵遠程存在性檢查
+    local remotesFolder = RS:FindFirstChild("Remotes")
+    for _, rName in ipairs({ "Gym", "Play", "Raid", "Rewards", "Loot", "Shop", "Guild" }) do
+        if not (remotesFolder and remotesFolder:FindFirstChild(rName)) then
+            missingModules[#missingModules + 1] = "Remotes." .. rName .. " [CRITICAL]"
+            criticalChanged = true
+        end
+    end
+
+    -- 3. 判斷是否需要彈窗攔截
+    local curPlaceId = game.PlaceId
+    local curVersion = game.PlaceVersion
+    local placeMismatch = (curPlaceId ~= EXPECTED_PLACE_ID)
+    local versionMismatch = (EXPECTED_PLACE_VERSION > 0 and curVersion ~= EXPECTED_PLACE_VERSION)
+    local versionConcern = versionMismatch and (not hasBytecode or not hasBaseline)
+    local severe = placeMismatch or (#missingModules > 0) or criticalChanged or versionConcern
+    local hasAnyIssue = severe or (#changedModules > 0)
+
+    if not hasAnyIssue then
+        return true
+    end
+
+    local gameLines = {}
+    if placeMismatch then
+        gameLines[#gameLines + 1] = isZh and "[異常] PlaceId 不符（非大廳場景）" or "[ERROR] PlaceId mismatch"
+    end
+    if versionMismatch then
+        gameLines[#gameLines + 1] = string.format(isZh and "[更新] 目前版本 %s，腳本基準 %s" or "[Update] now %s, baseline %s",
+            tostring(curVersion), tostring(EXPECTED_PLACE_VERSION))
+    elseif EXPECTED_PLACE_VERSION > 0 then
+        gameLines[#gameLines + 1] = isZh and "[正常] 遊戲版本與基準相符" or "[OK] Version matches"
+    end
+    if #missingModules > 0 then
+        gameLines[#gameLines + 1] = (isZh and "[缺少] " or "[Missing] ") .. table.concat(missingModules, ", ")
+    end
+    if criticalChanged then
+        gameLines[#gameLines + 1] = isZh and "[警告] 關鍵模組已變更，繼續載入可能失效或觸發遊戲異常，建議取消"
+            or "[WARN] Critical modules changed - cancel recommended"
+    elseif #changedModules > 0 then
+        gameLines[#gameLines + 1] = isZh and "[提示] 僅次要功能模組更新，核心未變動" or "[Info] Non-critical modules updated"
+    elseif not hasBaseline then
+        gameLines[#gameLines + 1] = isZh and "[提示] 尚未設定雜湊基準，可先執行 ZombieOps_Dump.luau"
+            or "[Info] No hash baseline set; run ZombieOps_Dump.luau"
+    elseif not hasBytecode then
+        gameLines[#gameLines + 1] = isZh and "[略過] 執行器缺少 getscriptbytecode" or "[Skipped] No getscriptbytecode"
+    else
+        gameLines[#gameLines + 1] = isZh and "[正常] 關鍵模組未變更" or "[OK] Critical modules unchanged"
+    end
+    if #changedModules > 0 then
+        gameLines[#gameLines + 1] = table.concat(changedModules, "\n")
+    end
+
+    warn(string.format("[ZOLPreloadGate] v%s (base %s) missing=%d changed=%d critical=%s",
+        tostring(curVersion), tostring(EXPECTED_PLACE_VERSION), #missingModules, #changedModules, tostring(criticalChanged)))
+
+    if not ReGui then
+        warn("[ZOLPreloadGate] ReGui unavailable")
+        return not severe
+    end
+
+    local decision = nil
+    local uiWin = nil
+    local uiFailed = false
+    runOnUi(function()
+        local okWin, win = pcall(function()
+            local W = ReGui:TabsWindow({
+                Title = (isZh and "Z日行動 大廳 - 啟動前安全檢測" or "Zombie Ops Lobby - Pre-Load Gate"),
+                Size = UDim2.fromOffset(560, 420),
+                Theme = "DarkTheme",
+                NoScroll = true,
+                NoClose = true,
+            })
+            local tab = W:CreateTab({ Name = isZh and "安全檢測" or "Gate" })
+            local cv = tab:ScrollingCanvas({ Fill = true })
+
+            cv:Separator({ Text = severe and (isZh and "建議取消載入" or "Cancel recommended") or (isZh and "可以載入（僅次要更新）" or "Safe to load") })
+            cv:Label({
+                Text = severe
+                    and (isZh and "偵測到關鍵模組或環境異常，尚未載入任何功能模組。建議先跑 ZombieOps_Dump.luau 檢查後再使用。"
+                        or "Critical modules or environment issues detected. Run ZombieOps_Dump.luau first.")
+                    or (isZh and "僅非核心功能模組有變動，通常仍可正常使用。" or "Only non-critical modules changed."),
+                TextWrapped = true,
+            })
+            cv:Label({ Text = table.concat(gameLines, "\n"), TextWrapped = true })
+
+            EnvCheck.RenderReGui(envReport, cv)
+
+            cv:Separator({ Text = isZh and "選擇動作" or "Action" })
+            cv:Button({
+                Text = isZh and "取消載入（建議）" or "Cancel (recommended)",
+                BackgroundColor3 = severe and Color3.fromRGB(170, 55, 55) or nil,
+                Callback = function() decision = "cancel" end,
+            })
+            cv:Button({
+                Text = isZh and "仍要載入（本次）" or "Load anyway",
+                BackgroundColor3 = (not severe) and Color3.fromRGB(46, 160, 95) or nil,
+                Callback = function() decision = "load" end,
+            })
+            return W
+        end)
+        if okWin and win then
+            uiWin = win
+        else
+            uiFailed = true
+        end
+    end)
+
+    while decision == nil and not uiFailed do
+        task.wait(0.05)
+    end
+    if uiWin then
+        runOnUi(function() pcall(function() uiWin:Close() end) end)
+    end
+    if uiFailed then
+        return not severe
+    end
+    return decision == "load"
+end
+
+local okGate, gatePass = pcall(runPreloadGate)
+if not okGate or not gatePass then
+    UiQ.stop = true
+    return
+end
+
 local Strength, Robux, VirtualInput, GymRemote = nil, nil, nil, nil
 pcall(function() Strength = require(RS:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Strength")) end)
 pcall(function() Robux = require(RS.Shared.Config.Robux) end)

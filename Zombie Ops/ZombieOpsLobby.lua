@@ -1,6 +1,31 @@
 -- Z日行動 (Zombie Ops) 大廳腳本 · ReGui · 中英雙語 · RightShift 顯示/隱藏
--- 大廳 PlaceId 137591092988284；功能：自動修練 / 重生 / 每日與任務獎勵 / 開箱 / 自動化開局
+-- 大廳 PlaceId 137591092988284；功能：自動修練 / 重生 / 每日與任務獎勵 / 活動獎勵 / 開箱 / 自動化開局
 -- 修練走 Gym 自己的 onInput（遊戲處理封包與頻率），找不到時自行以 1 秒 6 下送 "Click"
+
+local print, warn
+do
+    local function appendLog(level, ...)
+        local n = select("#", ...)
+        local parts = table.create(n)
+        for i = 1, n do
+            parts[i] = tostring(select(i, ...))
+        end
+        local line = string.format("[%s][%s] %s", os.date("%H:%M:%S"), level, table.concat(parts, " "))
+        local g = (type(getgenv) == "function") and getgenv() or nil
+        if type(g) == "table" then
+            if type(g.log) ~= "table" then
+                g.log = {}
+            end
+            local buf = g.log
+            buf[#buf + 1] = line
+            if #buf > 500 then
+                table.remove(buf, 1)
+            end
+        end
+    end
+    print = function(...) appendLog("INFO", ...) end
+    warn = function(...) appendLog("WARN", ...) end
+end
 
 if typeof(gethui) ~= "function" then return end
 local _okHui, _hui = pcall(function() return gethui() end)
@@ -145,6 +170,7 @@ local i18n = {
         TabRewards = "獎勵 / 箱子",
         SecDaily = "每日登入獎勵", EnableDaily = "自動領取每日登入獎勵",
         SecQuests = "每日 / 每週 / 公會任務", EnableQuests = "自動領取已完成的任務 / 公會任務獎勵",
+        SecEvent = "限時活動", EnableEventQuests = "自動領取活動任務獎勵", EnableEventTrack = "自動領取活動獎勵軌道 (REWARD TRACK)",
         SecCrates = "自動開箱", EnableCrates = "自動開啟已持有的箱子",
         CrateInterval = "每次開箱間隔",
         CrateTiers = "要開啟的箱子種類",
@@ -182,6 +208,7 @@ local i18n = {
         TabRewards = "Rewards / Crates",
         SecDaily = "Daily Login Reward", EnableDaily = "Auto-claim daily login reward",
         SecQuests = "Daily / Weekly / Guild Quests", EnableQuests = "Auto-claim completed challenge / guild quest rewards",
+        SecEvent = "Limited-time event", EnableEventQuests = "Auto-claim event quest rewards", EnableEventTrack = "Auto-claim event reward track",
         SecCrates = "Auto Open Crates", EnableCrates = "Auto-open crates you hold",
         CrateInterval = "Delay between crates",
         CrateTiers = "Crate types to open",
@@ -724,6 +751,7 @@ pcall(function() GymRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Gym", 5
 
 -- 獎勵 / 箱子設定（唯讀）
 local RewardsRemote, ShopRemote, LootRemote, GuildRemote, LootCfg, RewardsCfg = nil, nil, nil, nil, nil, nil
+local EventRemote, EventsCfg = nil, nil
 pcall(function()
     local remotes = RS:WaitForChild("Remotes", 5)
     if not remotes then return end
@@ -731,9 +759,11 @@ pcall(function()
     ShopRemote = remotes:WaitForChild("Shop", 5)
     LootRemote = remotes:FindFirstChild("Loot")
     GuildRemote = remotes:FindFirstChild("Guild")
+    EventRemote = remotes:FindFirstChild("Event")
 end)
 pcall(function() LootCfg = require(RS.Shared.Config.Loot) end)
 pcall(function() RewardsCfg = require(RS.Shared.Config.Rewards) end)
+pcall(function() EventsCfg = require(RS.Shared.Config.Events) end)
 
 local MAX_CLICKS = (Strength and tonumber(Strength.Clicks)) or 6
 
@@ -759,6 +789,7 @@ getgenv().ZOLConfig = {
     Language = (currentLang == "en") and "en-us" or "zh-tw",
     TrainEnabled = false, ClickRate = MAX_CLICKS, AutoRebirth = false,
     AutoDaily = false, AutoQuests = false,
+    AutoEventQuests = false, AutoEventTrack = false,
     AutoCrates = false, CrateInterval = 2,
     CrateStandard = true, CrateMilitary = true, CratePrototype = true, CrateMutagen = true, CrateMythic = true,
     -- 無盡模式掛機（與任務腳本共用 gauntlet.json）
@@ -1364,6 +1395,64 @@ local function questStep()
     end
 end
 
+-- ═══ 限時活動：任務 / 獎勵軌道 ═══
+-- EventQuests 屬性(JSON) List = { {任務索引, 進度, 已領} } → Event:FireServer("Quest", 任務索引)
+-- EventTrack 屬性 = 已領格子序號(逗號分隔)，BellsEarned 達 Need → Event:FireServer("Claim", 格子序號)
+-- 每筆最多 3 次，間隔 6 秒，一次只送一筆
+local eventSent: { [string]: { t: number, n: number } } = {}
+local nextEventCheck = 0
+
+local function sendEventClaim(key: string, now: number, action: string, index: number): boolean
+    local rec = eventSent[key]
+    if not rec then rec = { t = -100, n = 0 }; eventSent[key] = rec end
+    if rec.n >= 3 or now - rec.t < 6 then return false end
+    rec.n += 1
+    rec.t = now
+    EventRemote:FireServer(action, index)
+    dlog(string.format("[Event] 領取 %s (第 %d 次)", key, rec.n))
+    return true
+end
+
+local function eventStep()
+    local now = os.clock()
+    if not (cfg.AutoEventQuests or cfg.AutoEventTrack) then
+        if next(eventSent) then eventSent = {} end
+        return
+    end
+    if not EventRemote or not EventsCfg or now < nextEventCheck then return end
+    nextEventCheck = now + 1
+    local event = EventsCfg[EventsCfg.Current]
+    local serverNow = workspace:GetServerTimeNow()
+    if type(event) ~= "table" or serverNow >= (tonumber(event.Ends) or 0) then return end
+
+    if cfg.AutoEventQuests then
+        local okJ, state = pcall(HttpService.JSONDecode, HttpService, LP:GetAttribute("EventQuests") or "")
+        if okJ and type(state) == "table" and type(state.List) == "table" and serverNow < (tonumber(state.Ends) or math.huge) then
+            for _, e in ipairs(state.List) do
+                local def = type(e) == "table" and event.Quests.List[e[1]]
+                if def and e[3] ~= true and (tonumber(e[2]) or 0) >= def.Goal then
+                    local key = string.format("Quest:%s:%s", tostring(state.Ends), tostring(e[1]))
+                    if sendEventClaim(key, now, "Quest", e[1]) then return end
+                end
+            end
+        end
+    end
+
+    if cfg.AutoEventTrack then
+        local claimed = {}
+        for _, part in ipairs(string.split(LP:GetAttribute("EventTrack") or "", ",")) do
+            local i = tonumber(part)
+            if i then claimed[i] = true end
+        end
+        local earned = math.floor(tonumber(LP:GetAttribute("BellsEarned")) or 0)
+        for i, step in ipairs(event.Track) do
+            if not claimed[i] and earned >= step.Need then
+                if sendEventClaim("Track:" .. i, now, "Claim", i) then return end
+            end
+        end
+    end
+end
+
 -- ═══ 自動開箱 ═══
 -- 只開持有的箱子（不送 BuyCrate）；等數量減少（6 秒逾時）再送下一個，連續逾時 3 次停手
 local CRATE_ORDER = { "Standard", "Military", "Prototype", "Mutagen", "Mythic" }
@@ -1451,6 +1540,8 @@ local conn = RunSvc.Heartbeat:Connect(function()
     if not okD then dlog("[daily] " .. tostring(errD)) end
     local okQ, errQ = pcall(questStep)
     if not okQ then dlog("[quest] " .. tostring(errQ)) end
+    local okE, errE = pcall(eventStep)
+    if not okE then dlog("[event] " .. tostring(errE)) end
     local okC, errC = pcall(crateStep)
     if not okC then dlog("[crate] " .. tostring(errC)) end
     local okR, errR = pcall(rebirthStep)
@@ -1594,6 +1685,10 @@ rebuildGUI = function()
         CvM:Separator({ Text = t("SecDaily") })
         radio(CvM, "EnableDaily", "AutoDaily")
         radio(CvM, "EnableQuests", "AutoQuests")
+
+        CvM:Separator({ Text = t("SecEvent") })
+        radio(CvM, "EnableEventQuests", "AutoEventQuests")
+        radio(CvM, "EnableEventTrack", "AutoEventTrack")
 
         CvM:Separator({ Text = t("SecAutomation") })
         -- 用陣列（字典的預覽會顯示 key）；回呼拿到文字再對回值

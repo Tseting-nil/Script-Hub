@@ -494,12 +494,12 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 83
+local EXPECTED_PLACE_VERSION = 84
 local BASELINE_HASHES = {
     Gym          = "93500:788736f4",
     VirtualInput = "1783:801e9f13",
     Strength     = "20749:f4783511",
-    Robux        = "24740:4367fa55",
+    Robux        = "24738:6f53bafa",
     Missions     = "23342:1a114dd8",
     Loot         = "7051:57f344b5",
     Rewards      = "5812:99727ff6",

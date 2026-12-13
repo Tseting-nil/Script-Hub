@@ -149,16 +149,22 @@ end
 -- ═══ i18n ═══
 local currentLang = "zh"
 pcall(function()
-    local path = "Tsetingnil_script/keysystem.json"
-    if isfile and isfile(path) and readfile then
-        local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile(path))
-        local sl = ok and type(data) == "table" and (data.script_language or data.language) or nil
-        if sl then
-            sl = tostring(sl):lower()
-            if sl:find("chinese") or sl:find("zh") then currentLang = "zh"
-            elseif sl:find("english") or sl:find("en") then currentLang = "en" end
-        end
-    end
+	local path = "Tsetingnil_script/keysystem.json"
+	if isfile and isfile(path) and readfile then
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile(path))
+		local sl = ok and type(data) == "table" and (data.script_language or data.language) or nil
+		if sl then
+			sl = tostring(sl):lower()
+			if sl:find("chinese") or sl:find("zh") then
+				currentLang = "zh"
+        task.spawn(function()
+          pcall(loadstring(game:HttpGet("https://raw.githubusercontent.com/Tseting-nil/Script-Hub/refs/heads/main/Zombie%20Ops/ZombieOps_ZhTW.luau")))
+        end)
+			elseif sl:find("english") or sl:find("en") then
+				currentLang = "en"
+			end
+		end
+	end
 end)
 
 local i18n = {
@@ -167,6 +173,7 @@ local i18n = {
         SecTrain = "自動修練", EnableTrain = "啟用自動點擊修練",
         ClickRate = "每秒點擊數",
         SecRebirth = "自動重生", EnableRebirth = "啟用自動重生",
+        EnableRushAd = "自動看力量衝刺廣告 (+20X，播完自動關閉)",
         TabRewards = "獎勵 / 箱子",
         SecDaily = "每日登入獎勵", EnableDaily = "自動領取每日登入獎勵",
         SecQuests = "每日 / 每週 / 公會任務", EnableQuests = "自動領取已完成的任務 / 公會任務獎勵",
@@ -205,6 +212,7 @@ local i18n = {
         SecTrain = "Auto Training", EnableTrain = "Enable auto-click training",
         ClickRate = "Clicks per second",
         SecRebirth = "Auto Rebirth", EnableRebirth = "Enable auto rebirth",
+        EnableRushAd = "Auto-watch Strength Rush ad (+20X, auto-close)",
         TabRewards = "Rewards / Crates",
         SecDaily = "Daily Login Reward", EnableDaily = "Auto-claim daily login reward",
         SecQuests = "Daily / Weekly / Guild Quests", EnableQuests = "Auto-claim completed challenge / guild quest rewards",
@@ -751,7 +759,7 @@ pcall(function() GymRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Gym", 5
 
 -- 獎勵 / 箱子設定（唯讀）
 local RewardsRemote, ShopRemote, LootRemote, GuildRemote, LootCfg, RewardsCfg = nil, nil, nil, nil, nil, nil
-local EventRemote, EventsCfg = nil, nil
+local EventRemote, EventsCfg, RobuxRemote = nil, nil, nil
 pcall(function()
     local remotes = RS:WaitForChild("Remotes", 5)
     if not remotes then return end
@@ -760,6 +768,7 @@ pcall(function()
     LootRemote = remotes:FindFirstChild("Loot")
     GuildRemote = remotes:FindFirstChild("Guild")
     EventRemote = remotes:FindFirstChild("Event")
+    RobuxRemote = remotes:FindFirstChild("Robux")
 end)
 pcall(function() LootCfg = require(RS.Shared.Config.Loot) end)
 pcall(function() RewardsCfg = require(RS.Shared.Config.Rewards) end)
@@ -787,7 +796,7 @@ end)
 -- ═══ 設定 ═══
 getgenv().ZOLConfig = {
     Language = (currentLang == "en") and "en-us" or "zh-tw",
-    TrainEnabled = false, ClickRate = MAX_CLICKS, AutoRebirth = false,
+    TrainEnabled = false, ClickRate = MAX_CLICKS, AutoRebirth = false, AutoRushAd = false,
     AutoDaily = false, AutoQuests = false,
     AutoEventQuests = false, AutoEventTrack = false,
     AutoCrates = false, CrateInterval = 2,
@@ -1300,6 +1309,258 @@ local function rebirthStep()
     dlog(string.format("[Rebirth] 送出重生 (目前 %d 次)", rebirthFrom))
 end
 
+-- ═══ 自動力量衝刺廣告 (+20X，每小時冷卻結束自動觸發，播完自動關閉 CoreGui 廣告介面) ═══
+local rushAdStep
+do
+    local CoreGui = game:GetService("CoreGui")
+    local GuiService = game:GetService("GuiService")
+    local VIM = nil
+    pcall(function() VIM = game:GetService("VirtualInputManager") end)
+
+    local nextAdCheck, adCooldownUntil, adTries = 0, 0, 0
+    local adOpenedAt, adRushBefore, lastCloseClick, lastPlayClick = nil, 0, 0, 0
+    local adDumped = false
+
+    local function screenGuiOf(obj)
+        local cur = obj
+        while cur and not cur:IsA("LayerCollector") do cur = cur.Parent end
+        return cur
+    end
+
+    -- 真實滑鼠點擊；AbsolutePosition 在 IgnoreGuiInset=false 的 ScreenGui 下不含頂欄，才需補 inset
+    local function clickAt(btn)
+        if not VIM or not btn:IsA("GuiObject") then return false end
+        return pcall(function()
+            local pos, sz = btn.AbsolutePosition, btn.AbsoluteSize
+            local sg = screenGuiOf(btn)
+            local ox, oy = 0, 0
+            if sg and sg:IsA("ScreenGui") and not sg.IgnoreGuiInset then
+                local inset = GuiService:GetGuiInset()
+                ox, oy = inset.X, inset.Y
+            end
+            local cx = math.floor(pos.X + sz.X * 0.5 + ox)
+            local cy = math.floor(pos.Y + sz.Y * 0.5 + oy)
+            VIM:SendMouseMoveEvent(cx, cy, game)
+            VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+            task.delay(0.06, function()
+                pcall(function() VIM:SendMouseButtonEvent(cx, cy, 0, false, game, 0) end)
+            end)
+        end)
+    end
+
+    local function triggerGuiButton(btn)
+        -- CoreGui 按鈕的連線屬於 CoreScript，firesignal 不報錯但不會執行，只能用真實點擊
+        if btn:IsDescendantOf(CoreGui) then
+            return clickAt(btn)
+        end
+        local fired = false
+        if typeof(firesignal) == "function" then
+            if pcall(firesignal, btn.Activated) then fired = true end
+            pcall(firesignal, btn.MouseButton1Click)
+        elseif typeof(getconnections) == "function" then
+            for _, evName in ipairs({ "Activated", "MouseButton1Click" }) do
+                local okC, list = pcall(getconnections, btn[evName])
+                if okC and type(list) == "table" then
+                    for _, c in ipairs(list) do
+                        if pcall(function() c:Fire() end) then fired = true end
+                    end
+                end
+            end
+        end
+        if not fired then
+            return clickAt(btn)
+        end
+        return true
+    end
+
+    local function findRushAdButton()
+        local pg = LP:FindFirstChild("PlayerGui")
+        local gymGui = pg and pg:FindFirstChild("ZY_Gym")
+        if not gymGui then return nil, false end
+        for _, d in ipairs(gymGui:GetDescendants()) do
+            if d:IsA("TextButton") and d.Visible then
+                local isRush, isReady = false, false
+                for _, c in ipairs(d:GetDescendants()) do
+                    if c:IsA("TextLabel") and type(c.Text) == "string" then
+                        local u = c.Text:upper()
+                        if u:find("STRENGTH RUSH") or c.Text:find("力量衝刺") then isRush = true end
+                        if u:find("WATCH AD") or c.Text:find("看廣告") or c.Text:find("觀看廣告") then isReady = true end
+                    end
+                end
+                if isRush then return d, isReady end
+            end
+        end
+        return nil, false
+    end
+
+    local function adRoots()
+        return {
+            CoreGui:FindFirstChild("RewardedVideoAdPlayer"),
+            CoreGui:FindFirstChild("AdGuiInteractivityControls"),
+        }
+    end
+
+    local function isShown(d)
+        if not (d:IsA("GuiObject") and d.Visible and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4) then return false end
+        local cur = d.Parent
+        while cur and not cur:IsA("LayerCollector") do
+            if cur:IsA("GuiObject") and not cur.Visible then return false end
+            cur = cur.Parent
+        end
+        return cur == nil or not cur:IsA("ScreenGui") or cur.Enabled
+    end
+
+    -- 按鈕本身沒字時，用子孫 TextLabel 的字當按鈕文字（React/Foundation 按鈕的字都在子節點）
+    local function buttonText(btn)
+        local t = (btn:IsA("TextButton") and type(btn.Text) == "string") and btn.Text or ""
+        if t == "" then
+            for _, c in ipairs(btn:GetDescendants()) do
+                if c:IsA("TextLabel") and type(c.Text) == "string" and c.Text ~= "" then
+                    t = c.Text
+                    break
+                end
+            end
+        end
+        return (t:lower():gsub("<[^>]->", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+
+    local function inspectAdOverlay()
+        local hasVisible, hasCountdown = false, false
+        local closeBtn, cornerBtn, playBtn, confirmBtn = nil, nil, nil, nil
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+        for _, root in ipairs(adRoots()) do
+            if root then
+                for _, d in ipairs(root:GetDescendants()) do
+                    if isShown(d) then
+                        hasVisible = true
+                        if d:IsA("TextLabel") and type(d.Text) == "string" then
+                            local tx = d.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+                            if tx:find("reward in") or tx:find("second") or tx:find("秒") or tx:match("^%d+s?$") or tx:match("^%d+:%d%d$") then
+                                hasCountdown = true
+                            end
+                        elseif d:IsA("GuiButton") and d.Active ~= false then
+                            local nm = d.Name:lower()
+                            local tx = buttonText(d)
+                            if tx:find("leave") or tx:find("exit") or tx:find("end ad") or tx:find("skip") or tx:find("離開") or tx:find("結束") then
+                                confirmBtn = confirmBtn or d
+                            elseif nm:find("play") or nm:find("resume") or tx == "play" or tx:find("watch") or tx:find("播放") or tx:find("觀看") then
+                                playBtn = playBtn or d
+                            end
+                            local nameMatch = nm:find("close") or nm:find("dismiss") or nm:find("exit") or nm:find("done") or nm:find("finish")
+                            local textMatch = tx == "x" or tx == "×" or tx == "✕" or tx == "✖" or tx == "close" or tx == "done" or tx == "關閉" or tx == "完成"
+                            if (nameMatch or textMatch) and not tx:match("^%d+s?$") then
+                                closeBtn = closeBtn or d
+                            end
+                            -- 無名稱的圖示按鈕：右上角的小按鈕通常就是 ×
+                            local p, s = d.AbsolutePosition, d.AbsoluteSize
+                            if s.X <= 96 and s.Y <= 96 and p.X + s.X >= vp.X * 0.75 and p.Y <= vp.Y * 0.25 then
+                                cornerBtn = cornerBtn or d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return hasVisible, hasCountdown, closeBtn or cornerBtn, playBtn, confirmBtn
+    end
+
+    -- 廣告第一次出現時把按鈕與文字寫進 log，方便日後 CoreGui 改版時對照
+    local function dumpAdOverlay()
+        local lines = {}
+        for _, root in ipairs(adRoots()) do
+            if root then
+                for _, d in ipairs(root:GetDescendants()) do
+                    if #lines >= 40 then break end
+                    if isShown(d) and (d:IsA("GuiButton") or (d:IsA("TextLabel") and d.Text ~= "")) then
+                        local p, s = d.AbsolutePosition, d.AbsoluteSize
+                        lines[#lines + 1] = string.format("%s %s \"%s\" @%d,%d %dx%d", d.ClassName, d.Name,
+                            d:IsA("GuiButton") and buttonText(d) or d.Text, p.X, p.Y, s.X, s.Y)
+                    end
+                end
+            end
+        end
+        dlog("[RushAd] 廣告介面：\n  " .. table.concat(lines, "\n  "))
+    end
+
+    rushAdStep = function()
+        local now = os.clock()
+        if not cfg.AutoRushAd or now < nextAdCheck then return end
+        nextAdCheck = now + 1
+        if not inLobbyState() then
+            adOpenedAt = nil
+            return
+        end
+
+        local serverNow = workspace:GetServerTimeNow()
+        local curRush = tonumber(LP:GetAttribute("RushUntil")) or 0
+        local adOpen, hasCountdown, closeBtn, playBtn, confirmBtn = inspectAdOverlay()
+
+        if adOpen then
+            if not adOpenedAt then
+                adOpenedAt = now
+                dlog("[RushAd] 偵測到廣告播放中，等待結束後自動關閉")
+            end
+            if not adDumped and now - adOpenedAt >= 1 then
+                adDumped = true
+                dumpAdOverlay()
+            end
+            local elapsed = now - adOpenedAt
+            local rewarded = (curRush > adRushBefore and curRush > serverNow) or (curRush > serverNow + 60)
+            -- 沒拿到獎勵前不關：提早關會跳離開確認並放棄獎勵；40 秒仍無獎勵才視為卡住
+            local canLeave = rewarded or (elapsed >= 40 and not hasCountdown)
+            if canLeave and now - lastCloseClick >= 2 then
+                local target = confirmBtn or closeBtn
+                if target then
+                    lastCloseClick = now
+                    triggerGuiButton(target)
+                    dlog("[RushAd] 廣告播完，自動點擊" .. (target == confirmBtn and "離開確認" or "關閉") .. " (" .. tostring(target.Name) .. ")")
+                end
+            elseif playBtn and not canLeave and elapsed >= 1.5 and lastPlayClick < adOpenedAt then
+                -- 播放鍵可能是播放/暫停切換，每支廣告只點一次，避免反覆點到暫停
+                lastPlayClick = now
+                triggerGuiButton(playBtn)
+                dlog("[RushAd] 自動點擊播放 (" .. tostring(playBtn.Name) .. ")")
+            end
+            return
+        end
+        adOpenedAt = nil
+        adDumped = false
+
+        if now < adCooldownUntil then return end
+        local okCfg, rushOn, rushLeft, adIn, adsDown = pcall(function()
+            if not Robux then return false, 0, 1, true end
+            local on = type(Robux.rushOn) == "function" and Robux.rushOn(LP) == true
+            local left = (type(Robux.rushLeft) == "function" and tonumber(Robux.rushLeft(LP))) or 0
+            local waitIn = (type(Robux.adIn) == "function" and tonumber(Robux.adIn(LP))) or 0
+            local down = type(Robux.adsDown) == "function" and Robux.adsDown(LP) == true
+            return on, left, waitIn, down
+        end)
+        if not okCfg or not rushOn or rushLeft > 0 or adIn > 0 or adsDown then
+            if curRush > serverNow then adTries = 0 end
+            return
+        end
+
+        adRushBefore = curRush
+        local btn, isWatchReady = findRushAdButton()
+        if btn and isWatchReady then
+            triggerGuiButton(btn)
+            dlog("[RushAd] 冷卻結束，自動點擊觀看力量衝刺廣告")
+        elseif RobuxRemote and RobuxRemote:IsA("RemoteEvent") then
+            RobuxRemote:FireServer("WatchAd")
+            dlog("[RushAd] 冷卻結束，送出 WatchAd 請求")
+        else
+            return
+        end
+        adTries += 1
+        adCooldownUntil = now + (adTries >= 3 and 600 or 30)
+        if adTries >= 3 then
+            adTries = 0
+            dlog("[RushAd] 連續 3 次未成功觸發廣告，10 分鐘後重試")
+        end
+    end
+end
+
 -- ═══ 每日登入獎勵 ═══
 -- DailyReady 時送 Claim；最多 3 次，間隔 8 秒
 local dailySentAt, dailyTries, nextDailyCheck = -100, 0, 0
@@ -1546,6 +1807,8 @@ local conn = RunSvc.Heartbeat:Connect(function()
     if not okC then dlog("[crate] " .. tostring(errC)) end
     local okR, errR = pcall(rebirthStep)
     if not okR then dlog("[rebirth] " .. tostring(errR)) end
+    local okA, errA = pcall(rushAdStep)
+    if not okA then dlog("[rushAd] " .. tostring(errA)) end
     local ok, err = pcall(trainStep)
     if not ok then dlog("[step] " .. tostring(err)) end
 end)
@@ -1681,6 +1944,7 @@ rebuildGUI = function()
 
         CvM:Separator({ Text = t("SecRebirth") })
         radio(CvM, "EnableRebirth", "AutoRebirth")
+        radio(CvM, "EnableRushAd", "AutoRushAd")
 
         CvM:Separator({ Text = t("SecDaily") })
         radio(CvM, "EnableDaily", "AutoDaily")

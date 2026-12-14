@@ -185,6 +185,7 @@ local i18n = {
         CrateStandard = "Standard 標準箱", CrateMilitary = "Military 軍用箱", CratePrototype = "Prototype 原型箱",
         CrateMutagen = "Mutagen 突變箱", CrateMythic = "Mythic 神話箱",
         Configuration = "配置儲存與載入", AutoLoadConfig = "自動載入配置",
+        AutoSaveConfig = "自動儲存配置", ConfigAutoSaved = "[ZOL] 已自動儲存配置",
         DebugLog = "除錯日誌 (只顯示於下方 Console)",
         SaveConfig = "儲存配置", LoadConfig = "載入配置", Unload = "卸載腳本",
         SecGauntlet = "無盡模式掛機 (THE GAUNTLET)", EnableGauntlet = "回到大廳自動開下一局",
@@ -224,6 +225,7 @@ local i18n = {
         CrateStandard = "Standard crate", CrateMilitary = "Military crate", CratePrototype = "Prototype crate",
         CrateMutagen = "Mutagen crate", CrateMythic = "Mythic crate",
         Configuration = "Configuration", AutoLoadConfig = "Auto Load Config",
+        AutoSaveConfig = "Auto Save Config", ConfigAutoSaved = "[ZOL] Config auto-saved",
         DebugLog = "Debug log (console below only)",
         SaveConfig = "Save Config", LoadConfig = "Load Config", Unload = "Unload Script",
         SecGauntlet = "Endless farm (THE GAUNTLET)", EnableGauntlet = "Start the next run when back in the lobby",
@@ -808,33 +810,57 @@ getgenv().ZOLConfig = {
     -- 總開關 + 模式；GauntletFarm / RaidFarm 由兩者推導
     AutoEnabled = false, AutoMode = "Off",
     Theme = "DarkTheme",
-    AutoLoadConfig = true, DebugLog = false,
+    AutoLoadConfig = true, AutoSaveConfig = false, DebugLog = false,
 }
 local cfg = getgenv().ZOLConfig
 local _unloaded = false
 
 local CONFIG_PATH = "Tsetingnil_script\\ZombieOps\\lobby.json"
 local rebuildGUI
+local lastSavedJson = nil
+local autoSaveAutomation = nil
 
 -- 自動化欄位存在 automation.json，lobby.json 不存不讀
 local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true,
     RaidFarm = true, RaidLevel = true, AutoEnabled = true, AutoMode = true }
 
-local function saveConfig()
+local function encodeConfig()
+    local out = {}
+    for k, v in pairs(cfg) do
+        if not FARM_KEYS[k] then out[k] = v end
+    end
+    local okJ, json = pcall(HttpService.JSONEncode, HttpService, out)
+    return okJ and json or nil
+end
+
+local function writeConfigJson(json)
     pcall(function()
-        pcall(function()
-            if not isfolder("Tsetingnil_script") then makefolder("Tsetingnil_script") end
-            if not isfolder("Tsetingnil_script\\ZombieOps") then makefolder("Tsetingnil_script\\ZombieOps") end
-        end)
-        local out = {}
-        for k, v in pairs(cfg) do
-            if not FARM_KEYS[k] then out[k] = v end
-        end
-        local okJ, json = pcall(HttpService.JSONEncode, HttpService, out)
-        if not okJ then return end
-        local okW, err = pcall(writefile, CONFIG_PATH, json)
+        if not isfolder("Tsetingnil_script") then makefolder("Tsetingnil_script") end
+        if not isfolder("Tsetingnil_script\\ZombieOps") then makefolder("Tsetingnil_script\\ZombieOps") end
+    end)
+    local okW, err = pcall(writefile, CONFIG_PATH, json)
+    if okW then lastSavedJson = json end
+    return okW, err
+end
+
+local function saveConfig()
+    if autoSaveAutomation then pcall(autoSaveAutomation, true) end
+    pcall(function()
+        local json = encodeConfig()
+        if not json then return end
+        local okW, err = writeConfigJson(json)
         dlog(okW and (t("ConfigSaveSuccess") .. CONFIG_PATH) or (t("ConfigWriteFailed") .. tostring(err)))
     end)
+end
+
+-- 自動儲存：每 3 秒比對，有變動才寫入（與任務端同步）
+local function autoSaveTick()
+    if not cfg.AutoSaveConfig then return end
+    if autoSaveAutomation then pcall(autoSaveAutomation, false) end
+    local json = encodeConfig()
+    if not json or json == lastSavedJson then return end
+    local okW, err = writeConfigJson(json)
+    dlog(okW and t("ConfigAutoSaved") or (t("ConfigWriteFailed") .. tostring(err)))
 end
 
 local function loadConfig(isStartup)
@@ -852,12 +878,21 @@ local function loadConfig(isStartup)
         for k, v in pairs(tbl) do
             if cfg[k] ~= nil and not FARM_KEYS[k] and type(v) == type(cfg[k]) then cfg[k] = v end
         end
+        lastSavedJson = encodeConfig()
         dlog(t("ConfigLoadSuccess"))
         if not isStartup and rebuildGUI then runOnUi(rebuildGUI) end
     end)
 end
 
 pcall(loadConfig, true)
+if not lastSavedJson then lastSavedJson = encodeConfig() end
+task.spawn(function()
+    while not _unloaded do
+        task.wait(3)
+        if _unloaded then break end
+        pcall(autoSaveTick)
+    end
+end)
 
 -- ═══ 自動化開局 ═══
 -- 無盡：Play:FireServer("Solo"/"Queue", 任務鍵, 1)；突襲：Raid:FireServer("Join", 難度)
@@ -954,6 +989,25 @@ local function loadAutomation()
 end
 pcall(loadAutomation)
 applyAutoFlags()
+
+local function autoStateSig()
+    return string.format("%s|%s|%d|%s|%d|%d",
+        tostring(cfg.AutoEnabled == true), autoModeOf(),
+        math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),
+        cfg.GauntletMode == "Queue" and "Queue" or "Solo",
+        math.clamp(math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5, 5, 150),
+        raidLevel())
+end
+local lastSavedAutoSig = autoStateSig()
+autoSaveAutomation = function(force)
+    local sig = autoStateSig()
+    if not force and sig == lastSavedAutoSig then return end
+    local ok = saveAutomation()
+    if ok then
+        lastSavedAutoSig = sig
+        if not force then dlog(t("AutoSaved") .. AUTO_PATH) end
+    end
+end
 
 local farmSentAt, farmTries = 0, 0
 local farmStartNow = false
@@ -1922,10 +1976,15 @@ rebuildGUI = function()
             return box
         end
 
-        local function check(parent, key, field)
+        local function check(parent, key, field, onChange)
             return parent:Checkbox({
                 Label = t(key), Value = cfg[field] and true or false,
-                Callback = function(_, v) pcall(function() cfg[field] = v end) end,
+                Callback = function(_, v)
+                    pcall(function()
+                        cfg[field] = v
+                        if onChange then onChange(v) end
+                    end)
+                end,
             })
         end
 
@@ -2180,6 +2239,7 @@ rebuildGUI = function()
         safe("Set/Config", function()
         CvS:Separator({ Text = t("Configuration") })
         check(CvS, "AutoLoadConfig", "AutoLoadConfig")
+        check(CvS, "AutoSaveConfig", "AutoSaveConfig", function() pcall(saveConfig) end)
         check(CvS, "DebugLog", "DebugLog")
         local isEn = (cfg.Language == "en-us")
         CvS:Checkbox({

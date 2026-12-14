@@ -173,7 +173,7 @@ local i18n = {
         SecTrain = "自動修練", EnableTrain = "啟用自動點擊修練",
         ClickRate = "每秒點擊數",
         SecRebirth = "自動重生", EnableRebirth = "啟用自動重生",
-        EnableRushAd = "自動看力量衝刺廣告 (+20X，播完自動關閉)",
+        EnableRushAd = "自動領取免費力量衝刺 (+10X，需加入群組)",
         TabRewards = "獎勵 / 箱子",
         SecDaily = "每日登入獎勵", EnableDaily = "自動領取每日登入獎勵",
         SecQuests = "每日 / 每週 / 公會任務", EnableQuests = "自動領取已完成的任務 / 公會任務獎勵",
@@ -212,7 +212,7 @@ local i18n = {
         SecTrain = "Auto Training", EnableTrain = "Enable auto-click training",
         ClickRate = "Clicks per second",
         SecRebirth = "Auto Rebirth", EnableRebirth = "Enable auto rebirth",
-        EnableRushAd = "Auto-watch Strength Rush ad (+20X, auto-close)",
+        EnableRushAd = "Auto-claim free Strength Rush (+10X, group member)",
         TabRewards = "Rewards / Crates",
         SecDaily = "Daily Login Reward", EnableDaily = "Auto-claim daily login reward",
         SecQuests = "Daily / Weekly / Guild Quests", EnableQuests = "Auto-claim completed challenge / guild quest rewards",
@@ -502,19 +502,19 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 84
+local EXPECTED_PLACE_VERSION = 85
 local BASELINE_HASHES = {
     Gym          = "93500:788736f4",
     VirtualInput = "1783:801e9f13",
     Strength     = "20749:f4783511",
-    Robux        = "24738:6f53bafa",
+    Robux        = "24994:a4bf8893",
     Missions     = "23342:1a114dd8",
     Loot         = "7051:57f344b5",
     Rewards      = "5812:99727ff6",
 }
 -- @@GAMECHECK_BASELINE_END
 
-local ZOL_UPDATE_DATE = "2026/12/13"
+local ZOL_UPDATE_DATE = "2026/12/14"
 local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
 local function readSkipGate()
     local ok, data = pcall(function()
@@ -1309,7 +1309,7 @@ local function rebirthStep()
     dlog(string.format("[Rebirth] 送出重生 (目前 %d 次)", rebirthFrom))
 end
 
--- ═══ 自動力量衝刺廣告 (+20X，每小時冷卻結束自動觸發，播完自動關閉 CoreGui 廣告介面) ═══
+-- ═══ 自動免費領取力量衝刺 (+10X，群組成員每小時冷卻結束自動 ClaimRush) ═══
 local rushAdStep
 do
     local CoreGui = game:GetService("CoreGui")
@@ -1319,7 +1319,7 @@ do
 
     local nextAdCheck, adCooldownUntil, adTries = 0, 0, 0
     local adOpenedAt, adRushBefore, lastCloseClick, lastPlayClick = nil, 0, 0, 0
-    local adDumped = false
+    local adDumped, groupWarned = false, false
 
     local function screenGuiOf(obj)
         local cur = obj
@@ -1384,7 +1384,9 @@ do
                     if c:IsA("TextLabel") and type(c.Text) == "string" then
                         local u = c.Text:upper()
                         if u:find("STRENGTH RUSH") or c.Text:find("力量衝刺") then isRush = true end
-                        if u:find("WATCH AD") or c.Text:find("看廣告") or c.Text:find("觀看廣告") then isReady = true end
+                        if u == "CLAIM" or u:find("WATCH AD") or c.Text == "領取" or c.Text:find("免費領取") then
+                            isReady = true
+                        end
                     end
                 end
                 if isRush then return d, isReady end
@@ -1528,27 +1530,37 @@ do
         adDumped = false
 
         if now < adCooldownUntil then return end
-        local okCfg, rushOn, rushLeft, adIn, adsDown = pcall(function()
+        local okCfg, rushOn, rushLeft, waitIn, adsDown = pcall(function()
             if not Robux then return false, 0, 1, true end
             local on = type(Robux.rushOn) == "function" and Robux.rushOn(LP) == true
             local left = (type(Robux.rushLeft) == "function" and tonumber(Robux.rushLeft(LP))) or 0
-            local waitIn = (type(Robux.adIn) == "function" and tonumber(Robux.adIn(LP))) or 0
+            local freeFn = type(Robux.freeIn) == "function" and Robux.freeIn or Robux.adIn
+            local waitSec = (type(freeFn) == "function" and tonumber(freeFn(LP))) or 0
             local down = type(Robux.adsDown) == "function" and Robux.adsDown(LP) == true
-            return on, left, waitIn, down
+            return on, left, waitSec, down
         end)
-        if not okCfg or not rushOn or rushLeft > 0 or adIn > 0 or adsDown then
+        if not okCfg or not rushOn or rushLeft > 0 or waitIn > 0 or adsDown then
             if curRush > serverNow then adTries = 0 end
             return
         end
 
+        if LP:GetAttribute("InGroup") == false then
+            if not groupWarned then
+                groupWarned = true
+                dlog("[Rush] 尚未加入官方群組 (InGroup=false)，無法免費領取力量衝刺")
+            end
+            return
+        end
+        groupWarned = false
+
         adRushBefore = curRush
-        local btn, isWatchReady = findRushAdButton()
-        if btn and isWatchReady then
+        local btn, isClaimReady = findRushAdButton()
+        if btn and isClaimReady then
             triggerGuiButton(btn)
-            dlog("[RushAd] 冷卻結束，自動點擊觀看力量衝刺廣告")
+            dlog("[Rush] 冷卻結束，自動點擊免費領取力量衝刺")
         elseif RobuxRemote and RobuxRemote:IsA("RemoteEvent") then
-            RobuxRemote:FireServer("WatchAd")
-            dlog("[RushAd] 冷卻結束，送出 WatchAd 請求")
+            RobuxRemote:FireServer("ClaimRush")
+            dlog("[Rush] 冷卻結束，送出 ClaimRush 請求")
         else
             return
         end
@@ -1556,7 +1568,7 @@ do
         adCooldownUntil = now + (adTries >= 3 and 600 or 30)
         if adTries >= 3 then
             adTries = 0
-            dlog("[RushAd] 連續 3 次未成功觸發廣告，10 分鐘後重試")
+            dlog("[Rush] 連續 3 次未成功領取力量衝刺，10 分鐘後重試")
         end
     end
 end

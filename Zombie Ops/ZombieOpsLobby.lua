@@ -504,19 +504,19 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 87
+local EXPECTED_PLACE_VERSION = 92
 local BASELINE_HASHES = {
-    Gym          = "93517:791114c8",
+    Gym          = "102269:bc0f2d38",
     VirtualInput = "1783:801e9f13",
-    Strength     = "20749:f4783511",
-    Robux        = "25393:4cbe53ab",
-    Missions     = "23342:1a114dd8",
-    Loot         = "7051:57f344b5",
-    Rewards      = "5812:99727ff6",
+    Strength     = "24003:aa03f3bb",
+    Robux        = "27064:ab24a503",
+    Missions     = "23556:e171b885",
+    Loot         = "7237:45cdea96",
+    Rewards      = "6487:83f5820f",
 }
 -- @@GAMECHECK_BASELINE_END
 
-local ZOL_UPDATE_DATE = "2026/12/14"
+local ZOL_UPDATE_DATE = "2026/12/17"
 local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
 local function readSkipGate()
     local ok, data = pcall(function()

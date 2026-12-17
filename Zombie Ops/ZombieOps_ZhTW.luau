@@ -597,6 +597,40 @@ local SKILLS: { [string]: { name: string, zh: string, slot: string, desc: string
 	ChainReaction = { name = "CHAIN REACTION", zh = "連鎖反應", slot = "E", desc = "12 秒內 60 格內殭屍只鎖定你；承受傷害降低 70%、不會被擊倒，前 3 秒回復 120 生命。打中你的殭屍會爆炸，對周圍造成 350 傷害；每秒 60 格內最近的殭屍也會爆炸，其擊殺再連鎖爆炸。結束時剩餘壓力會以「宣洩爆破」釋放。" },
 	BothBarrels = { name = "BOTH BARRELS", zh = "雙管齊發", slot = "E", desc = "雙持截短散彈槍 14 秒，左右手輪流如手槍般快速開火、免換彈。12 格內擊殺回復 5 生命並延長 0.5 秒。" },
 
+	-- [E] Mastery 40 終極技（15 個）
+	Supercell = { name = "SUPERCELL", zh = "超級雷暴", slot = "E", desc = "在周圍召喚雷暴 12 秒，閃電劈中下方殭屍造成 260 傷害並使其暈眩、感電，每道閃電還會再跳躍至多 3 隻殭屍造成一半傷害。" },
+	Crossfire = { name = "CROSSFIRE", zh = "交叉火力", slot = "E", desc = "標記準星位置。第一架戰機投下一排凝固汽油彈，接著第二架戰機鎖定 100 格內最強的殭屍轟炸：20 次爆炸各 900 傷害（對 Boss 3,000），之後地面燃燒 12 秒。" },
+	AbsoluteZero = { name = "ABSOLUTE ZERO", zh = "絕對零度", slot = "E", desc = "周圍颳起暴風雪 14 秒：其中殭屍移速減半、每秒受到 30 傷害，冰刺造成 240 傷害並冰凍，你自身移速提升 20%。結束時範圍內所有目標受到 800 傷害並徹底冰凍 4 秒。" },
+	Plague = { name = "PLAGUE", zh = "大瘟疫", slot = "E", desc = "12 秒內 46 格內殭屍每秒受到 100 傷害（對 Boss 500），承受傷害提升 50%，且酸液會從每隻殭屍擴散至 12 格內其他殭屍（內外皆然）。死在其中的殭屍會留下酸池。" },
+	Crescendo = { name = "CRESCENDO", zh = "漸強音浪", slot = "E", desc = "15 秒內，小隊對你 48 格內殭屍的每次命中，都會以 80% 傷害同時命中該殭屍 14 格內的所有殭屍，且每 1.5 秒會朝最近的殭屍發射一次「音爆」。" },
+	GrandLegion = { name = "GRAND LEGION", zh = "盛大軍團", slot = "E", desc = "召喚 15 隻殭屍與 1 隻頂級巨獸（耐久 3 倍、傷害 5 倍）攻擊你附近的殭屍（含 Boss），持續 25 秒。" },
+	IronHurricane = { name = "IRON HURRICANE", zh = "鋼鐵颶風", slot = "E", desc = "12 秒內刀刃絞殺 56 格內殭屍每秒 200 傷害（對 Boss 800），小隊對牠們傷害提升 60%（Boss 50%），同時每秒向最遠 120 格射出 3 把飛刃（各 400 傷害）。18 格內殭屍會被甩出，你承受傷害降低 20% 且不會被推動。" },
+	TotalEclipse = { name = "TOTAL ECLIPSE", zh = "全蝕", slot = "E", desc = "在周圍展開跟隨你移動的 42 格穹頂 10 秒：其中殭屍移速降為 10%、每秒受到 110 傷害，之後坍縮造成 1,300 傷害。" },
+	Elderwood = { name = "ELDERWOOD", zh = "上古神木", slot = "E", desc = "召喚魔法樹 18 秒。30 格內所有人每秒回復 15 生命，且不會被擊倒、減速或冰凍；倒地者 3 秒後自動起身。樹根使 20 格內殭屍減速，且每秒在 30 格內 3 隻殭屍腳下爆出樹根：300 傷害、定身 2 秒。" },
+	OblivionBeam = { name = "OBLIVION BEAM", zh = "湮滅光束", slot = "E", desc = "蓄力約 1 秒，隨準星掃射寬 32 格、長 300 格的光束 3 秒：每秒 10 次各 400 傷害，持續照射最高可達 12,000 傷害，對 Boss 同樣有效。" },
+	PhantomEdge = { name = "PHANTOM EDGE", zh = "幻影之刃", slot = "E", desc = "拔出武士刀 16 秒。每次點擊向前斬擊 54 格、向後 27 格造成 600 傷害；每第三擊為迴旋斬造成 900。停手半秒殭屍便失去你的蹤跡（直到靠近 6 格或打中你）。承受傷害減半、每斬中 1 隻回 6 血、每殺延長 0.6 秒。收刀後開始充能。" },
+	TwinDeathRay = { name = "TWIN DEATH RAY", zh = "雙重死光", slot = "E", desc = "架設雙光束死光 15 秒，各自瞄準不同殭屍（優先最強目標與 Boss）：主光束每秒 600 傷害、細光束每秒 300 傷害。" },
+	Fortress = { name = "FORTRESS", zh = "堅固堡壘", slot = "E", desc = "80 格內的隊友與士兵被救起、回滿血並獲得 150 護盾（滅絕 330），10 秒內不會倒地或被擊倒且減傷 30%。30 格內殭屍受 400 傷害並震飛暈眩 2 秒，同時展開 30 格硬光穹頂 10 秒：碰觸受 200 傷害並被彈開（Boss 可強行穿過）。" },
+	CriticalMass = { name = "CRITICAL MASS", zh = "臨界質量", slot = "E", desc = "12 秒內 60 格內殭屍只鎖定你；減傷 70%、不會被擊倒，前 3 秒回 120 血。打中你的殭屍爆炸造成 350，每秒 60 格內最近殭屍也會爆炸並連鎖引爆其擊殺目標。結束時必定以滿壓「宣洩爆破」收尾。" },
+	Boomsticks = { name = "BOOMSTICKS", zh = "雙管轟炸", slot = "E", desc = "雙持截短散彈槍 14 秒，左右手輪流如手槍般快速開火、免換彈，且每發皆會爆炸。你承受傷害降低 40% 且不會被擊倒；12 格內擊殺回 5 生命並延長 0.5 秒。" },
+
+	-- Mastery 20 技能升級（Q／被動）
+	Valor20 = { name = "VALOR_M20", zh = "英勇（熟練 20）", slot = "Q", desc = "60 格內的隊友與士兵回復 30 生命，並解除擊倒與寒霜。8 秒內傷害提升 25%、射速提升 20%、移動速度提升 20%，且免疫擊倒、減速與冰凍。其他隊友的 Q 提早 5 秒冷卻完畢。" },
+	Overcharge20 = { name = "OVERCHARGE_M20", zh = "過載（熟練 20）", slot = "Q", desc = "12 秒內子彈傷害提升 25%，並以電弧連鎖最多 5 隻鄰近殭屍造成命中傷害的 60%；每次擊殺還會降下一道閃電，對 12 格內造成 200 傷害。" },
+	Repulse20 = { name = "REPULSE_M20", zh = "斥力（熟練 20）", slot = "Q", desc = "震退並暈眩 60 格內的殭屍：750 傷害（對 Boss 3,750）。接著廢鐵刀刃在你周圍旋轉 5 秒，對 18 格內每秒造成 150 傷害。" },
+	Provoke20 = { name = "PROVOKE_M20", zh = "挑釁（熟練 20）", slot = "Q", desc = "90 格內殭屍 6 秒內只鎖定你，並將 45 格內最近的 20 隻殭屍拉向你。你減傷 80%、不會被擊倒，射擊累積壓力速度加倍。冷卻縮減最多降至 8 秒。" },
+	Dominate20 = { name = "DOMINATE_M20", zh = "支配（熟練 20）", slot = "Q", desc = "準星處（最遠 80 格）13 格圓內最多 6 隻殭屍為你作戰 15 秒，傷害 6 倍，之後死亡並爆炸（14 格內 300 傷害）。對 Boss 無效。" },
+	MuleKick20 = { name = "MULE KICK_M20", zh = "騾踢（熟練 20）", slot = "Q", desc = "3 次充能。朝移動方向快速衝刺（路徑 200 傷害並擊倒 1 秒），落地活塞重踏震擊 12 格內造成 300 傷害並擊倒。獲得 25 護盾 4 秒、霰彈裝填，3 秒內下一發霰彈傷害加倍。" },
+	BladeRhythm20 = { name = "BLADE RHYTHM_M20", zh = "刀韻（熟練 20）", slot = "Q", desc = "8 秒內射速 +50%、換彈加倍、移速 +20%、傷害 +20%，且每 2 秒向最近殭屍射出一組「苦無扇」：每把 200 傷害，附帶減速與 +25% 易傷。" },
+	Spellshot20 = { name = "SPELLSHOT_M20", zh = "法術射擊（熟練 20）", slot = "Q", desc = "下一發子彈造成 3 倍傷害、必定爆頭並在 40 格內爆出同等傷害（邊緣 75%），之後法術還會跳向 60 格內最強的殭屍以一半威力再次爆發。開火前移速略降。" },
+	Spit20 = { name = "SPIT_M20", zh = "酸液噴吐（熟練 20）", slot = "Q", desc = "連續吐出兩道各五團的扇形酸液：每團 200 傷害，留下持續傷害殭屍的酸池。" },
+	Lifebloom20 = { name = "LIFEBLOOM_M20", zh = "生命綻放（熟練 20）", slot = "Q", desc = "對準星中的隊友或自己施放花苞。其 28 格內所有人與你（無論距離）獲得 50 樹皮護盾（滅絕 110）並於 8 秒內回 60 血；護盾破裂會爆出荊棘（25 格內 250 傷害、定身 2 秒），若期間將倒地則爆開保住 40 血。" },
+	Lift20 = { name = "LIFT_M20", zh = "浮空（熟練 20）", slot = "Q", desc = "將四周最多 35 隻殭屍抬升 3.5 秒（期間承受傷害提升 45%），之後重摔造成 200 傷害並暈眩。" },
+	FlashFreeze20 = { name = "FLASH FREEZE_M20", zh = "急凍（熟練 20）", slot = "Q", desc = "前方扇形展開三道 80 格寒霜之牆：170 傷害、冰凍 3.5 秒，之後持續減速。" },
+	Surge20 = { name = "SURGE_M20", zh = "電湧（熟練 20）", slot = "Q", desc = "每座電弧線圈對 16 格內造成 250 傷害並暈眩 1.5 秒。8 秒內線圈射速加倍、你的射速 +20%，且護手每 0.8 秒電擊最多 5 隻殭屍各 190 傷害。返還一座線圈。" },
+	Wildfire = { name = "WILDFIRE", zh = "野火蔓延", slot = "P", desc = "你的火焰會擴散：被你的火焰燒死的殭屍，會點燃 12 格內所有殭屍，每秒造成 200 傷害，持續 4 秒。" },
+	SonicBoom20 = { name = "SONIC BOOM_M20", zh = "音爆迴旋（熟練 20）", slot = "P", desc = "你的「音爆」衝擊波到達終點後會滾回你身邊，對沿途所有目標造成第二次命中。" },
+
 	-- 被動
 	PointBlank = { name = "POINT BLANK", zh = "抵近射擊", slot = "P", desc = "霰彈槍在 20 格內傷害提升 25%。" },
 	Reactor = { name = "REACTOR", zh = "反應爐", slot = "P", desc = "175 生命，全角色最高。每次受到或造成命中都會累積「宣洩爆破」的壓力。" },
@@ -634,12 +668,14 @@ local SKILLS: { [string]: { name: string, zh: string, slot: string, desc: string
 	KunaiFan = { name = "KUNAI FAN", zh = "苦無扇", slot = "G", desc = "12 把苦無扇形射出至 55 格：320 傷害，6 秒內減速 40% 並承受傷害提升 25%（Boss 減速 15%）。" },
 	ArcCoil = { name = "ARC COIL", zh = "電弧線圈", slot = "G", desc = "特斯拉線圈每 0.8 秒電擊最多 10 隻殭屍：每隻 190 傷害，並使其 3 秒內承受傷害提升 25%。最多同時 2 座。" },
 	Blowout = { name = "BLOWOUT", zh = "宣洩爆破", slot = "G", desc = "以爆炸釋放壓力（受到與造成的攻擊都會累積，挑釁時射擊累積加倍）。空壓：24 格內 500 傷害；滿壓：40 格內 3,750。暈眩最多 2.5 秒並震飛殭屍。之後 4 秒傷害提升 15%，滿壓時最高 50%。" },
-	Grapnel = { name = "GRAPNEL", zh = "鉤爪", slot = "G", desc = "鉤住 100 格內的殭屍或牆面並高速拉近。落地爆炸對 18 格內造成 450 傷害並擊倒 3 秒，4 秒內下一發霰彈會在命中處爆炸。" },
+	Grapnel = { name = "GRAPNEL", zh = "鉤爪", slot = "G", desc = "鉤住 100 格內的殭屍或牆面並高速拉近。落地爆炸對 18 格內造成 450 傷害並擊倒 3 秒；之後 5 秒內每發霰彈都會在 12 格內爆炸造成 350 傷害，承受傷害降低 40%，且不會被擊倒或冰凍。" },
 }
 
 local SKILL_BY_NAME: { [string]: string } = {}
 for key, s in pairs(SKILLS) do
-	SKILL_BY_NAME[s.name] = key
+	if not s.name:find("_M20$", 1) then
+		SKILL_BY_NAME[s.name] = key
+	end
 end
 
 local SLOT_INFO: { [string]: { tag: string, label: string, color: Color3 } } = {
@@ -716,6 +752,20 @@ local BRANCH_ZH = {
 	WEAPONS = "武器", TACTICS = "戰術", UTILITY = "輔助",
 	REWARDS = "獎勵", SURVIVAL = "生存", CHARACTER = "角色",
 }
+
+-- ── 3d. 巔峰系統（Paragon，技能樹點滿 500 點後解鎖，共 6 項）──
+local PARAGON: { [string]: { name: string, zh: string, desc: string } } = {
+	Health   = { name = "MAX HEALTH",   zh = "最大生命",   desc = "提升最大生命值（最高 +15%）。每階增加幅度略微遞減。" },
+	Cooldown = { name = "Q COOLDOWN",   zh = "Q 技能冷卻", desc = "縮短 Q 技能冷卻時間（最高加快 12%）。每階增加幅度略微遞減。" },
+	Charge   = { name = "E CHARGE",     zh = "E 終極技充能", desc = "加快 E 終極技充能速度（最高加快 15%）。每階增加幅度略微遞減。" },
+	Reload   = { name = "RELOAD SPEED", zh = "換彈速度",   desc = "加快武器換彈速度（最高加快 15%）。每階增加幅度略微遞減。" },
+	Speed    = { name = "MOVE SPEED",   zh = "移動速度",   desc = "提升角色移動速度（最高 +6%）。每階增加幅度略微遞減。" },
+	Guard    = { name = "DAMAGE TAKEN", zh = "承受傷害減免", desc = "降低受到的所有傷害（最高 -10%）。每階增加幅度略微遞減。" },
+}
+local PARAGON_BY_NAME: { [string]: string } = {}
+for key, p in pairs(PARAGON) do
+	PARAGON_BY_NAME[p.name] = key
+end
 
 local OperatorCfg, AbilitiesCfg, GadgetsCfg, StrengthCfg = nil, nil, nil, nil
 pcall(function()
@@ -1603,6 +1653,8 @@ local function scanTree(now: number): (boolean, boolean)
 				info.rank, info.max = tonumber(r), tonumber(m)
 			elseif TREE_BY_NAME[tx] then
 				info.key = TREE_BY_NAME[tx]
+			elseif PARAGON_BY_NAME[tx] then
+				info.paragonKey = PARAGON_BY_NAME[tx]
 			elseif tx:find(" BRANCH$") or tx == "THE MIDDLE" then
 				info.branch = tx
 			elseif tx:find("^NOW: ") then
@@ -1613,6 +1665,24 @@ local function scanTree(now: number): (boolean, boolean)
 				info.need = tx
 			end
 		end
+	end
+	if info.paragonKey then
+		local p = PARAGON[info.paragonKey]
+		local sig = "paragon:" .. info.paragonKey .. "|" .. info.rank .. "|" .. (info.now or "")
+		if sig == lastTreeSig then return true, false end
+		lastTreeSig = sig
+		local lines = {
+			"系統：巔峰（Paragon）",
+			string.format("階級 %d", info.rank),
+			"",
+			p.desc,
+		}
+		if info.now and info.now ~= "" then lines[#lines + 1] = "目前：" .. info.now end
+		if info.next and info.next ~= "" then lines[#lines + 1] = "下一級：" .. info.next end
+		showCard(sig, "巔峰", Color3.fromRGB(186, 112, 255), p.zh .. "  (" .. p.name .. ")", table.concat(lines, "\n"))
+		skillPinned = true
+		pinnedScanObj = lastScanObj
+		return true, true
 	end
 	if not info.key then return true, false end
 	local sig = info.key .. "|" .. info.rank .. "|" .. (info.need or "")
@@ -1628,13 +1698,30 @@ end
 local function scanKitDetail(g: Instance, now: number): boolean
 	for _, panel in ipairs(getKitPanels(g, now)) do
 		if panel.Parent and isTrulyVisible(panel, g) then
+			local panelText = ""
+			for _, lbl in ipairs(panel:GetChildren()) do
+				if lbl:IsA("TextLabel") and lbl.Visible and not lbl.Text:find("\194\183", 1, true) then
+					panelText ..= " " .. lbl.Text
+				end
+			end
 			for _, lbl in ipairs(panel:GetChildren()) do
 				if lbl:IsA("TextLabel") and lbl.Visible and lbl.Text:find("\194\183", 1, true) then
 					local text = lbl.Text
-					if lastDetail[lbl] ~= text then
-						lastDetail[lbl] = text
+					local sig = text .. "|" .. panelText
+					if lastDetail[lbl] ~= sig then
+						lastDetail[lbl] = sig
 						local key = skillFromTitle(text)
 						if key then
+							-- 若該技能有 Mastery 20 升級版且面板描述吻合，改顯示升級版
+							local m20 = key .. "20"
+							if SKILLS[m20] and type(AbilitiesCfg) == "table" and type(AbilitiesCfg[m20]) == "table" then
+								local d20 = AbilitiesCfg[m20].Desc
+								if type(d20) == "string" and #d20 >= 24 and panelText:find(d20:sub(1, 24), 1, true) then
+									key = m20
+								elseif key == "SonicBoom" and panelText:find("rolls back", 1, true) then
+									key = m20
+								end
+							end
 							showSkill(key)
 							skillPinned = true
 							pinnedScanObj = lastScanObj

@@ -186,6 +186,10 @@ local WEAPONS: { [string]: { zh: string, cfgKey: string?, powerName: string?, po
 		zh = "過熱核心", cfgKey = "Overheart", powerName = "過熱爆發",
 		powerDesc = "射速從 300 加速至 1,100 RPM，免換彈。滿熱時觸發過熱：衝擊波震飛附近殭屍，接著 5 秒內子彈造成 2.5 倍傷害並附帶 120 熔岩濺射。",
 	},
+	["NORTHWIND"] = {
+		zh = "北風", cfgKey = "Northwind", powerName = "極度冰凍",
+		powerDesc = "命中會使殭屍陷入寒冷；累積 8 次命中或低血量時將其徹底冰凍。冰凍殭屍死亡時會碎裂：對 10 格內造成 150 傷害並附帶寒冷效果。每 8 次命中可對 Boss 造成 1,200 碎裂傷害、對「勢不可擋」精英造成 750 傷害。",
+	},
 	["DOMINION"] = {
 		zh = "支配者", cfgKey = "Dominion", powerName = "亡者再起",
 		powerDesc = "擊殺的殭屍會復活為你作戰 15 秒，威力超過 5 倍。同時最多 4 隻（不含 Boss）。",

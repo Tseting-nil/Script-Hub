@@ -170,7 +170,7 @@ end)
 local i18n = {
     ["zh-tw"] = {
         TabTrain = "修練", TabSettings = "設定",
-        SecTrain = "自動修練", EnableTrain = "啟用自動點擊修練",
+        SecTrain = "自動修練", EnableTrain = "啟用自動點擊修練", GoTrain = "去修練",
         ClickRate = "每秒點擊數",
         SecRebirth = "自動重生", EnableRebirth = "啟用自動重生",
         EnableRushAd = "自動領取免費力量衝刺 (+10X，需加入群組)",
@@ -210,7 +210,7 @@ local i18n = {
     },
     ["en-us"] = {
         TabTrain = "Training", TabSettings = "Settings",
-        SecTrain = "Auto Training", EnableTrain = "Enable auto-click training",
+        SecTrain = "Auto Training", EnableTrain = "Enable auto-click training", GoTrain = "Go Train",
         ClickRate = "Clicks per second",
         SecRebirth = "Auto Rebirth", EnableRebirth = "Enable auto rebirth",
         EnableRushAd = "Auto-claim free Strength Rush (+10X, group member)",
@@ -798,7 +798,7 @@ end)
 -- ═══ 設定 ═══
 getgenv().ZOLConfig = {
     Language = (currentLang == "en") and "en-us" or "zh-tw",
-    TrainEnabled = false, ClickRate = MAX_CLICKS, AutoRebirth = false, AutoRushAd = false,
+    TrainEnabled = false, GoTrain = false, ClickRate = MAX_CLICKS, AutoRebirth = false, AutoRushAd = false,
     AutoDaily = false, AutoQuests = false,
     AutoEventQuests = false, AutoEventTrack = false,
     AutoCrates = false, CrateInterval = 2,
@@ -1325,6 +1325,235 @@ local function trainStep()
         clickCount += 1
         if clickCount % 60 == 0 then dlog(string.format("[Train] 已點擊 %d 下", clickCount)) end
     end
+end
+
+-- ═══ 去修練（依序走過路徑點，再依 VIP 1.5x 倍率選擇對應修練點）═══
+local MOVE_API_URL = "https://gist.githubusercontent.com/Tseting-nil/494a4830fa6d3466596e4e01ca25bdee/raw/%25E5%25B7%25A1%25E8%25B7%25AF%25E6%25A8%25A1%25E7%25B5%2584"
+local TRAIN_WAYPOINTS = {
+    Vector3.new(-4001, 12, 36),
+    Vector3.new(-4000, 2, 3),
+    Vector3.new(-4034, 2, 2),
+    Vector3.new(-4035, 2, -42),
+    Vector3.new(-4066, 2, -43),
+}
+local FALLBACK_HEAVY_POS = Vector3.new(-4057, 0, -30)
+local FALLBACK_NORMAL_POS = Vector3.new(-4065, 0, -30)
+local GYM_ENTRY_POS = TRAIN_WAYPOINTS[#TRAIN_WAYPOINTS]
+local CollectionService = game:GetService("CollectionService")
+
+local gymNavLoading = false
+local gymNav = { idx = nil, navId = nil, navKey = nil, nextAt = 0, directAt = 0, promptAt = 0, targetStation = nil }
+
+local function nearestWaypointIndex(pos)
+    local bestIdx, bestDist = 1, math.huge
+    for i, wp in ipairs(TRAIN_WAYPOINTS) do
+        local d = (wp - pos).Magnitude
+        if d < bestDist then
+            bestIdx, bestDist = i, d
+        end
+    end
+    return bestIdx
+end
+
+local function getMoveApi()
+    local api = getgenv().MOVEAPI_MOB
+    if type(api) == "table" then return api end
+    if not gymNavLoading then
+        gymNavLoading = true
+        task.spawn(function()
+            local ok, loaded = pcall(function()
+                local MoveAPI = assert(loadstring(httpGet(MOVE_API_URL)))()
+                MoveAPI:SetJumpEnabled(true)
+                MoveAPI:SetDirectMovementDistance(5)
+                return MoveAPI
+            end)
+            if ok and type(loaded) == "table" then
+                getgenv().MOVEAPI_MOB = loaded
+                dlog("[GoTrain] MoveAPI 載入完成")
+            else
+                dlog("[GoTrain] MoveAPI 載入失敗，改用直線走路：" .. tostring(loaded))
+            end
+            gymNavLoading = false
+        end)
+    end
+    return nil
+end
+
+local function hasHeavyPass()
+    if LP:GetAttribute("PassHeavy") == true then return true end
+    local ok, owned = pcall(function()
+        return Robux and type(Robux.owns) == "function" and Robux.owns(LP, "Heavy")
+    end)
+    return ok and owned == true
+end
+
+local function isStationOccupied(pos)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - pos).Magnitude < 6 and plr.Character:GetAttribute("Curling") == true then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function pickTrainStation(wantHeavy)
+    local bestInst, bestPos, bestDist = nil, nil, math.huge
+    local occInst, occPos, occDist = nil, nil, math.huge
+    for _, inst in ipairs(CollectionService:GetTagged("GymStation")) do
+        local isHeavy = (inst:GetAttribute("Heavy") == true or inst.Name == "HeavyStation")
+        if isHeavy == wantHeavy then
+            local pos = inst:IsA("BasePart") and inst.Position or (inst:IsA("Model") and inst:GetPivot().Position)
+            if pos then
+                local d = (pos - GYM_ENTRY_POS).Magnitude
+                if not isStationOccupied(pos) then
+                    if d < bestDist then
+                        bestInst, bestPos, bestDist = inst, pos, d
+                    end
+                elseif d < occDist then
+                    occInst, occPos, occDist = inst, pos, d
+                end
+            end
+        end
+    end
+    if bestPos then return bestPos, bestInst end
+    if occPos then return occPos, occInst end
+    return wantHeavy and FALLBACK_HEAVY_POS or FALLBACK_NORMAL_POS, nil
+end
+
+local function stopGymNav(reason)
+    if gymNav.navId then
+        local api = getgenv().MOVEAPI_MOB
+        if type(api) == "table" then
+            pcall(function()
+                local s = api:GetNavigationStatus().singleNavigation
+                if s and s.id == gymNav.navId then
+                    api:StopSingleNavigation(reason or "zol_stop")
+                end
+            end)
+        end
+    end
+    gymNav.navId = nil
+    gymNav.navKey = nil
+    gymNav.idx = nil
+    gymNav.targetStation = nil
+    local ch = LP.Character
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if hum and hrp and reason then
+        pcall(function() hum:MoveTo(hrp.Position) end)
+    end
+end
+
+local function moveTowardsPoint(now, hrp, hum, pos, key)
+    local dist = (pos - hrp.Position).Magnitude
+    local api = getMoveApi()
+    if dist <= 5 or not api then
+        if gymNav.navId then
+            pcall(function() api:StopSingleNavigation("direct") end)
+            gymNav.navId, gymNav.navKey = nil, nil
+        end
+        if now >= gymNav.directAt then
+            gymNav.directAt = now + 0.35
+            hum:MoveTo(pos)
+        end
+        return
+    end
+    if gymNav.navKey == key and gymNav.navId then
+        local okS, active = pcall(function()
+            local s = api:GetNavigationStatus().singleNavigation
+            return s and s.active and s.id == gymNav.navId
+        end)
+        if okS and active then return end
+        if now < gymNav.nextAt then return end
+    end
+    gymNav.nextAt = now + 0.45
+    local okN, started, id = pcall(function() return api:Navigate(pos) end)
+    if okN and started then
+        gymNav.navKey, gymNav.navId = key, id
+    else
+        gymNav.navKey, gymNav.navId = nil, nil
+        hum:MoveTo(pos)
+    end
+end
+
+local function triggerStationPrompt(stationInst)
+    if not stationInst then return end
+    for _, d in ipairs(stationInst:GetDescendants()) do
+        if d:IsA("ProximityPrompt") and d.Enabled then
+            if typeof(fireproximityprompt) == "function" then
+                pcall(fireproximityprompt, d)
+            end
+            break
+        end
+    end
+end
+
+local lastGoTrainOn = false
+local function goTrainStep()
+    if not cfg.GoTrain then
+        if lastGoTrainOn then
+            lastGoTrainOn = false
+            stopGymNav("disabled")
+        end
+        return
+    end
+    if not lastGoTrainOn then
+        lastGoTrainOn = true
+        gymNav.idx = nil
+        gymNav.navId = nil
+        gymNav.navKey = nil
+        gymNav.targetStation = nil
+        dlog(string.format("[GoTrain] 啟動，VIP 1.5x 倍率 = %s", tostring(hasHeavyPass())))
+    end
+    if isCurling() then
+        if gymNav.navId or gymNav.idx ~= nil then
+            stopGymNav("curling")
+        end
+        return
+    end
+    local ch = LP.Character
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return end
+
+    if gymNav.idx == nil then
+        gymNav.idx = nearestWaypointIndex(hrp.Position)
+        dlog(string.format("[GoTrain] 選擇最近路徑點 %d/%d", gymNav.idx, #TRAIN_WAYPOINTS))
+    end
+
+    local now = os.clock()
+    if gymNav.idx <= #TRAIN_WAYPOINTS then
+        local wp = TRAIN_WAYPOINTS[gymNav.idx]
+        if (wp - hrp.Position).Magnitude <= 6 then
+            dlog(string.format("[GoTrain] 到達路徑點 %d/%d", gymNav.idx, #TRAIN_WAYPOINTS))
+            gymNav.idx += 1
+            gymNav.navId, gymNav.navKey = nil, nil
+            return
+        end
+        moveTowardsPoint(now, hrp, hum, wp, "wp_" .. gymNav.idx)
+        return
+    end
+
+    local wantHeavy = hasHeavyPass()
+    local targetPos, stationInst = pickTrainStation(wantHeavy)
+    gymNav.targetStation = stationInst
+    local flatDist = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z).Magnitude
+    if flatDist <= 6 then
+        if gymNav.navId then
+            local api = getgenv().MOVEAPI_MOB
+            if type(api) == "table" then pcall(function() api:StopSingleNavigation("arrived") end) end
+            gymNav.navId, gymNav.navKey = nil, nil
+        end
+        if now >= gymNav.promptAt then
+            gymNav.promptAt = now + 0.8
+            triggerStationPrompt(stationInst)
+        end
+        return
+    end
+    moveTowardsPoint(now, hrp, hum, targetPos, wantHeavy and "heavy_station" or "normal_station")
 end
 
 -- ═══ 自動重生 ═══
@@ -1875,6 +2104,8 @@ local conn = RunSvc.Heartbeat:Connect(function()
     if not okR then dlog("[rebirth] " .. tostring(errR)) end
     local okA, errA = pcall(rushAdStep)
     if not okA then dlog("[rushAd] " .. tostring(errA)) end
+    local okG, errG = pcall(goTrainStep)
+    if not okG then dlog("[goTrain] " .. tostring(errG)) end
     local ok, err = pcall(trainStep)
     if not ok then dlog("[step] " .. tostring(err)) end
 end)
@@ -1885,6 +2116,7 @@ local uiConn: RBXScriptConnection? = nil
 local crateConn: RBXScriptConnection? = nil
 local function unload()
     _unloaded = true
+    pcall(stopGymNav, "unload")
     pcall(function() conn:Disconnect() end)
     pcall(function() if lootConn then lootConn:Disconnect() end end)
     pcall(function() if playConn then playConn:Disconnect() end end)
@@ -2007,6 +2239,7 @@ rebuildGUI = function()
 
         CvM:Separator({ Text = t("SecTrain") })
         radio(CvM, "EnableTrain", "TrainEnabled")
+        radio(CvM, "GoTrain", "GoTrain")
         CvM:SliderInt({
             Label = t("ClickRate"), Value = math.clamp(tonumber(cfg.ClickRate) or MAX_CLICKS, 1, MAX_CLICKS),
             Minimum = 1, Maximum = MAX_CLICKS, Format = "%d /s",

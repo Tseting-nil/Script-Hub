@@ -195,10 +195,14 @@ local i18n = {
         FarmDlgHint = "倒數結束將自動開局；取消會關閉掛機", FarmDlgConfirm = "確認", FarmDlgCancel = "取消",
         FarmCancelled = "[Gauntlet] 使用者取消，已關閉無盡模式掛機（回大廳不再自動開局）",
         SecAutomation = "自動化", AutoMode = "回大廳自動開局", AutoOff = "關閉",
-        AutoGauntlet = "無盡模式 (THE GAUNTLET)", AutoRaid = "突襲 (RAID)",
+        AutoGauntlet = "無盡模式 (THE GAUNTLET)", AutoRaid = "突襲 (RAID)", AutoConquest = "征服模式 (CONQUEST)",
         RaidLevel = "突襲難度", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (需等級 15)",
         RaidDlgTitle = "Z日行動 突襲掛機", RaidDlgDesc = "即將自動加入今日突襲\n難度 %s · 任務端走進據點、結算自動 REPLAY",
         RaidCancelled = "[Raid] 使用者取消，已關閉突襲掛機（回大廳不再自動加入）",
+        ConquestMap = "征服地圖", ConquestMapAuto = "自動（優先開放地圖）", ConquestLevel = "征服難度",
+        ConquestMapLockedTag = " (未開放)", ConquestNotOpen = "[Conquest] 所選地圖尚未開放或戰區未開啟，已攔截開局",
+        ConquestDlgTitle = "Z日行動 征服掛機", ConquestDlgDesc = "即將自動加入征服模式\n地圖 %s · 難度 %s",
+        ConquestCancelled = "[Conquest] 使用者取消，已關閉征服掛機（回大廳不再自動加入）",
         AutoStart = "開始", AutoSave = "儲存", AutoEnable = "啟用自動化（總開關）",
         AutoSaved = "[自動化] 已儲存到 ", AutoSaveFailed = "[自動化] 儲存失敗",
         AutoNeedMode = "[自動化] 請先在下拉選單選擇模式", AutoStarting = "[自動化] 立即開局：",
@@ -235,10 +239,14 @@ local i18n = {
         FarmDlgHint = "Starts automatically when the countdown ends; Cancel turns the farm off", FarmDlgConfirm = "Confirm", FarmDlgCancel = "Cancel",
         FarmCancelled = "[Gauntlet] Cancelled by user, Gauntlet farm turned off (no auto start in the lobby)",
         SecAutomation = "Automation", AutoMode = "Auto start when back in the lobby", AutoOff = "Off",
-        AutoGauntlet = "Endless (THE GAUNTLET)", AutoRaid = "Raid (RAID)",
+        AutoGauntlet = "Endless (THE GAUNTLET)", AutoRaid = "Raid (RAID)", AutoConquest = "Conquest (CONQUEST)",
         RaidLevel = "Raid difficulty", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (level 15)",
         RaidDlgTitle = "Zombie Ops Raid Farm", RaidDlgDesc = "Joining today's raid\nDifficulty %s · mission side walks to the point, REPLAY on results",
         RaidCancelled = "[Raid] Cancelled by user, Raid farm turned off (no auto join in the lobby)",
+        ConquestMap = "Conquest map", ConquestMapAuto = "Auto (open front first)", ConquestLevel = "Conquest difficulty",
+        ConquestMapLockedTag = " (Locked)", ConquestNotOpen = "[Conquest] Selected map is locked or war inactive, join blocked",
+        ConquestDlgTitle = "Zombie Ops Conquest Farm", ConquestDlgDesc = "Joining Conquest\nMap %s · Difficulty %s",
+        ConquestCancelled = "[Conquest] Cancelled by user, Conquest farm turned off (no auto join in the lobby)",
         AutoStart = "Start", AutoSave = "Save", AutoEnable = "Enable automation (master)",
         AutoSaved = "[Automation] Saved to ", AutoSaveFailed = "[Automation] Save failed",
         AutoNeedMode = "[Automation] Pick a mode in the dropdown first", AutoStarting = "[Automation] Starting now: ",
@@ -807,7 +815,9 @@ getgenv().ZOLConfig = {
     GauntletFarm = false, GauntletMode = "Solo", GauntletWave = 30, GauntletStartDelay = 10,
     -- 突襲難度：3 = NIGHTMARE、4 = EXTINCTION
     RaidFarm = false, RaidLevel = 3,
-    -- 總開關 + 模式；GauntletFarm / RaidFarm 由兩者推導
+    -- 征服模式（大廳入口）：Map = "Auto" 或地圖名，Level = 3 / 4
+    ConquestFarm = false, ConquestMap = "Auto", ConquestLevel = 3,
+    -- 總開關 + 模式；GauntletFarm / RaidFarm / ConquestFarm 由兩者推導
     AutoEnabled = false, AutoMode = "Off",
     Theme = "DarkTheme",
     AutoLoadConfig = true, AutoSaveConfig = false, DebugLog = false,
@@ -822,7 +832,8 @@ local autoSaveAutomation = nil
 
 -- 自動化欄位存在 automation.json，lobby.json 不存不讀
 local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true,
-    RaidFarm = true, RaidLevel = true, AutoEnabled = true, AutoMode = true }
+    RaidFarm = true, RaidLevel = true, ConquestFarm = true, ConquestMap = true, ConquestLevel = true,
+    AutoEnabled = true, AutoMode = true }
 
 local function encodeConfig()
     local out = {}
@@ -906,6 +917,67 @@ pcall(function() RaidRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Raid",
 local function raidLevel()
     return tonumber(cfg.RaidLevel) == 4 and 4 or 3
 end
+-- 征服模式加入（由遠程 Remotes.Conquest:FireServer("Join", level, mapName) 進入）
+local ConquestRemote, ConquestCfg = nil, nil
+pcall(function() ConquestRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Conquest", 5) end)
+pcall(function() ConquestCfg = require(RS.Shared.Config.Conquest) end)
+local function conquestLevel()
+    return tonumber(cfg.ConquestLevel) == 4 and 4 or 3
+end
+local function conquestMapList()
+    local ok, arc = pcall(function() return ConquestCfg and type(ConquestCfg.arc) == "function" and ConquestCfg.arc() end)
+    if ok and type(arc) == "table" and type(arc.Maps) == "table" and #arc.Maps > 0 then
+        return arc.Maps
+    end
+    return { "Millbrook", "Grainworks", "Rivercross", "Halvern" }
+end
+local function conquestMapState(mapName)
+    local cqNode = RS:FindFirstChild("ZY_Conquest")
+    if not cqNode then return nil, false end
+    if cqNode:GetAttribute("On") == false then return "Off", false end
+    for i, m in ipairs(conquestMapList()) do
+        if m == mapName then
+            local st = cqNode:GetAttribute("State" .. i)
+            return st, (st ~= nil and st ~= "Locked")
+        end
+    end
+    return nil, false
+end
+local function pickConquestMap()
+    local maps = conquestMapList()
+    local cqNode = RS:FindFirstChild("ZY_Conquest")
+    if cqNode and cqNode:GetAttribute("On") == false then
+        return nil, "off"
+    end
+    local chosen = cfg.ConquestMap
+    if type(chosen) == "string" and chosen ~= "Auto" then
+        for i, m in ipairs(maps) do
+            if m == chosen then
+                local st = cqNode and cqNode:GetAttribute("State" .. i)
+                if st ~= nil and st ~= "Locked" then return m, nil end
+                return nil, "locked"
+            end
+        end
+    end
+    local bestOpen, bestOpenShare = nil, -1
+    local firstUnlocked = nil
+    for i, m in ipairs(maps) do
+        local st = cqNode and cqNode:GetAttribute("State" .. i)
+        if st ~= nil and st ~= "Locked" then
+            firstUnlocked = firstUnlocked or m
+            if st == "Open" then
+                local sh = tonumber(cqNode:GetAttribute("Share" .. i)) or 0
+                if sh > bestOpenShare then
+                    bestOpen, bestOpenShare = m, sh
+                end
+            end
+        end
+    end
+    if bestOpen or firstUnlocked then
+        return bestOpen or firstUnlocked, nil
+    end
+    return nil, "none"
+end
 pcall(function()
     local M = require(RS.Shared.Config.Missions)
     -- 優先 Stadium → THE GAUNTLET → 任一 Trials
@@ -933,7 +1005,7 @@ end
 
 local function autoModeOf()
     local m = cfg.AutoMode
-    return (m == "Gauntlet" or m == "Raid") and m or "Off"
+    return (m == "Gauntlet" or m == "Raid" or m == "Conquest") and m or "Off"
 end
 
 -- 由「總開關 + 模式」推導實際生效的掛機旗標
@@ -942,6 +1014,7 @@ local function applyAutoFlags()
     local m = autoModeOf()
     cfg.GauntletFarm = on and m == "Gauntlet"
     cfg.RaidFarm = on and m == "Raid"
+    cfg.ConquestFarm = on and m == "Conquest"
 end
 
 -- 寫入自己這筆（其他帳號的紀錄保留）；回傳是否成功
@@ -959,6 +1032,10 @@ local function saveAutomation()
     local r = type(rec.Raid) == "table" and rec.Raid or {}
     r.Level = raidLevel()
     rec.Raid = r
+    local cq = type(rec.Conquest) == "table" and rec.Conquest or {}
+    cq.Map = type(cfg.ConquestMap) == "string" and cfg.ConquestMap or "Auto"
+    cq.Level = conquestLevel()
+    rec.Conquest = cq
     all[FARM_UID] = rec
     local okJ, json = pcall(HttpService.JSONEncode, HttpService, all)
     if not okJ then return false end
@@ -975,7 +1052,7 @@ local function loadAutomation()
     local rec = readAutoAll()[FARM_UID]
     if type(rec) ~= "table" then return end
     local mode = rec.Mode
-    cfg.AutoMode = (mode == "Gauntlet" or mode == "Raid") and mode or "Off"
+    cfg.AutoMode = (mode == "Gauntlet" or mode == "Raid" or mode == "Conquest") and mode or "Off"
     -- 舊紀錄沒有 Enabled：選了模式就視為開啟
     if rec.Enabled ~= nil then cfg.AutoEnabled = rec.Enabled == true else cfg.AutoEnabled = cfg.AutoMode ~= "Off" end
     if tonumber(rec.StartDelay) then cfg.GauntletStartDelay = math.clamp(tonumber(rec.StartDelay) :: number, 3, 60) end
@@ -986,17 +1063,24 @@ local function loadAutomation()
     end
     local r = rec.Raid
     if type(r) == "table" and tonumber(r.Level) then cfg.RaidLevel = tonumber(r.Level) == 4 and 4 or 3 end
+    local cq = rec.Conquest
+    if type(cq) == "table" then
+        if type(cq.Map) == "string" and cq.Map ~= "" then cfg.ConquestMap = cq.Map end
+        if tonumber(cq.Level) then cfg.ConquestLevel = tonumber(cq.Level) == 4 and 4 or 3 end
+    end
 end
 pcall(loadAutomation)
 applyAutoFlags()
 
 local function autoStateSig()
-    return string.format("%s|%s|%d|%s|%d|%d",
+    return string.format("%s|%s|%d|%s|%d|%d|%s|%d",
         tostring(cfg.AutoEnabled == true), autoModeOf(),
         math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),
         cfg.GauntletMode == "Queue" and "Queue" or "Solo",
         math.clamp(math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5, 5, 150),
-        raidLevel())
+        raidLevel(),
+        tostring(cfg.ConquestMap or "Auto"),
+        conquestLevel())
 end
 local lastSavedAutoSig = autoStateSig()
 autoSaveAutomation = function(force)
@@ -1019,7 +1103,9 @@ local farmArmed, farmArmSource = false, nil
 -- 倒數結束自動開局；確認 = 立即開局，取消 = 關閉總開關並存檔
 local function showFarmConfirm(seconds)
     local mode = cfg.GauntletMode == "Queue" and t("GauntletQueue") or t("GauntletSolo")
-    local isRaid = autoModeOf() == "Raid"
+    local curAuto = autoModeOf()
+    local isRaid = curAuto == "Raid"
+    local isConquest = curAuto == "Conquest"
     local image = "rbxassetid://0"
     pcall(function()
         image = Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -1069,7 +1155,7 @@ local function showFarmConfirm(seconds)
     local title = Instance.new("TextLabel")
     title.Size = UDim2.fromScale(1, 1)
     title.BackgroundTransparency = 1
-    title.Text = isRaid and t("RaidDlgTitle") or t("FarmDlgTitle")
+    title.Text = isConquest and t("ConquestDlgTitle") or (isRaid and t("RaidDlgTitle") or t("FarmDlgTitle"))
     title.TextColor3 = Color3.new(1, 1, 1)
     title.Font = Enum.Font.GothamBold
     title.TextSize = 16
@@ -1092,7 +1178,9 @@ local function showFarmConfirm(seconds)
     desc.Position = UDim2.new(0.5, 0, 0, 158)
     desc.AnchorPoint = Vector2.new(0.5, 0)
     desc.BackgroundTransparency = 1
-    if isRaid then
+    if isConquest then
+        desc.Text = string.format(t("ConquestDlgDesc"), tostring(pickConquestMap()), conquestLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
+    elseif isRaid then
         desc.Text = string.format(t("RaidDlgDesc"), raidLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
     else
         desc.Text = string.format(t("FarmDlgDesc"), mode, math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5)
@@ -1183,7 +1271,7 @@ local function startFarmThread()
                 -- 回到大廳：直接讀 automation.json 判斷要不要自動開局（不看介面狀態）
                 farmTries, farmSentAt = 0, 0
                 local rec = readAutoAll()[FARM_UID]
-                local fileOn = type(rec) == "table" and rec.Enabled == true and (rec.Mode == "Gauntlet" or rec.Mode == "Raid")
+                local fileOn = type(rec) == "table" and rec.Enabled == true and (rec.Mode == "Gauntlet" or rec.Mode == "Raid" or rec.Mode == "Conquest")
                 if fileOn then
                     pcall(loadAutomation)
                     applyAutoFlags()
@@ -1210,9 +1298,10 @@ local function startFarmThread()
             local mode = autoModeOf()
             local doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
             local doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
-            if (doGt or doRaid) and farmTries < 5
+            local doCq = farmArmed and mode == "Conquest" and ConquestRemote ~= nil
+            if (doGt or doRaid or doCq) and farmTries < 5
                 and (farmSentAt == 0 or os.clock() - farmSentAt >= 25) then
-                local tag = doRaid and "[Raid]" or "[Gauntlet]"
+                local tag = doCq and "[Conquest]" or (doRaid and "[Raid]" or "[Gauntlet]")
                 if farmTries == 0 then
                     dlog(string.format("%s 跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
                     local okD, r = pcall(showFarmConfirm, tonumber(cfg.GauntletStartDelay) or 10)
@@ -1230,7 +1319,7 @@ local function startFarmThread()
                             saveAutomation()
                             if rebuildGUI then runOnUi(rebuildGUI) end
                         end
-                        dlog(t(doRaid and "RaidCancelled" or "FarmCancelled"))
+                        dlog(t(doCq and "ConquestCancelled" or (doRaid and "RaidCancelled" or "FarmCancelled")))
                         continue
                     elseif r ~= "confirm" then
                         continue
@@ -1240,11 +1329,22 @@ local function startFarmThread()
                 mode = autoModeOf()
                 doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
                 doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
+                doCq = farmArmed and mode == "Conquest" and ConquestRemote ~= nil
                 farmStartNow = false
-                if not (doGt or doRaid) then continue end
+                if not (doGt or doRaid or doCq) then continue end
                 farmTries += 1
                 farmSentAt = os.clock()
-                if doRaid then
+                if doCq then
+                    local mapName = pickConquestMap()
+                    if not mapName then
+                        dlog(t("ConquestNotOpen"))
+                        farmArmed, farmArmSource = false, nil
+                        continue
+                    end
+                    local lv = conquestLevel()
+                    dlog(string.format("[Conquest] 送出加入征服 %s 難度 %d（第 %d 次）", tostring(mapName), lv, farmTries))
+                    pcall(function() ConquestRemote:FireServer("Join", lv, mapName) end)
+                elseif doRaid then
                     local lv = raidLevel()
                     dlog(string.format("[Raid] 送出加入突襲 難度 %d（第 %d 次）", lv, farmTries))
                     pcall(function() RaidRemote:FireServer("Join", lv) end)
@@ -1273,6 +1373,13 @@ if RaidRemote and RaidRemote:IsA("RemoteEvent") then
     raidConn = RaidRemote.OnClientEvent:Connect(function(kind, a, b)
         if autoModeOf() ~= "Raid" then return end
         dlog(string.format("[Raid] 加入回應：%s %s %s", tostring(kind), tostring(a), tostring(b)))
+    end)
+end
+local conquestConn = nil
+if ConquestRemote and ConquestRemote:IsA("RemoteEvent") then
+    conquestConn = ConquestRemote.OnClientEvent:Connect(function(kind, a, b)
+        if autoModeOf() ~= "Conquest" then return end
+        dlog(string.format("[Conquest] 加入回應：%s %s %s", tostring(kind), tostring(a), tostring(b)))
     end)
 end
 
@@ -2121,6 +2228,7 @@ local function unload()
     pcall(function() if lootConn then lootConn:Disconnect() end end)
     pcall(function() if playConn then playConn:Disconnect() end end)
     pcall(function() if raidConn then raidConn:Disconnect() end end)
+    pcall(function() if conquestConn then conquestConn:Disconnect() end end)
     pcall(function() if uiConn then uiConn:Disconnect() end end)
     pcall(function() if crateConn then crateConn:Disconnect() end end)
     pcall(function() if Window then Window:Close() end end)
@@ -2260,9 +2368,15 @@ rebuildGUI = function()
 
         CvM:Separator({ Text = t("SecAutomation") })
         -- 用陣列（字典的預覽會顯示 key）；回呼拿到文字再對回值
-        local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") } }
+        local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") }, { "Conquest", t("AutoConquest") } }
         local RAID_LEVELS = { { 3, t("RaidNightmare") }, { 4, t("RaidExtinction") } }
         local GT_MODES = { { "Solo", t("GauntletSolo") }, { "Queue", t("GauntletQueue") } }
+        local CQ_MAPS = { { "Auto", t("ConquestMapAuto") } }
+        for _, m in ipairs(conquestMapList()) do
+            local st, open = conquestMapState(m)
+            local label = (st ~= nil and not open) and (m .. t("ConquestMapLockedTag")) or m
+            CQ_MAPS[#CQ_MAPS + 1] = { m, label }
+        end
         local function labelsOf(list)
             local out = {}
             for i, it in ipairs(list) do out[i] = it[2] end
@@ -2290,6 +2404,10 @@ rebuildGUI = function()
                 if m then cfg.AutoMode = m end
                 local lv = ctl.raid and valueOf(RAID_LEVELS, ctl.raid.Value)
                 if lv then cfg.RaidLevel = lv end
+                local cqm = ctl.cqMap and valueOf(CQ_MAPS, ctl.cqMap.Value)
+                if cqm then cfg.ConquestMap = cqm end
+                local cql = ctl.cqLevel and valueOf(RAID_LEVELS, ctl.cqLevel.Value)
+                if cql then cfg.ConquestLevel = cql end
                 local gm = ctl.gt and valueOf(GT_MODES, ctl.gt.Value)
                 if gm then cfg.GauntletMode = gm end
                 applyAutoFlags()
@@ -2299,12 +2417,13 @@ rebuildGUI = function()
             return autoModeOf()
         end
 
-        local gtEls, raidEls, anyEls = {}, {}, {}
+        local gtEls, raidEls, cqEls, anyEls = {}, {}, {}, {}
         -- 依目前模式顯示對應選項（元素的 .Visible）
         local function applyAutoVisible()
             local m = curMode()
             for _, el in ipairs(gtEls) do pcall(function() el.Visible = m == "Gauntlet" end) end
             for _, el in ipairs(raidEls) do pcall(function() el.Visible = m == "Raid" end) end
+            for _, el in ipairs(cqEls) do pcall(function() el.Visible = m == "Conquest" end) end
             for _, el in ipairs(anyEls) do pcall(function() el.Visible = m ~= "Off" end) end
         end
 
@@ -2338,6 +2457,15 @@ rebuildGUI = function()
                 syncFromControls()
                 local m = autoModeOf()
                 if m == "Off" then dlog(t("AutoNeedMode")); return end
+                if m == "Conquest" then
+                    local mapName = pickConquestMap()
+                    if not mapName then
+                        dlog(t("ConquestNotOpen"))
+                        return
+                    end
+                end
+                local okSave = saveAutomation()
+                dlog(okSave and (t("AutoSaved") .. AUTO_PATH) or t("AutoSaveFailed"))
                 dlog(t("AutoStarting") .. m)
                 farmStartNow = true   -- 交給開局執行緒：跳確認視窗後開局
             end,
@@ -2358,6 +2486,21 @@ rebuildGUI = function()
             end,
         })
         raidEls[#raidEls + 1] = ctl.raid
+        ctl.cqMap = CvM:Combo({
+            Label = t("ConquestMap"), Items = labelsOf(CQ_MAPS),
+            Selected = indexOf(CQ_MAPS, tostring(cfg.ConquestMap or "Auto")),
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(CQ_MAPS, comboLabel(a, b)); if v then cfg.ConquestMap = v end end)
+            end,
+        })
+        cqEls[#cqEls + 1] = ctl.cqMap
+        ctl.cqLevel = CvM:Combo({
+            Label = t("ConquestLevel"), Items = labelsOf(RAID_LEVELS), Selected = indexOf(RAID_LEVELS, conquestLevel()),
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(RAID_LEVELS, comboLabel(a, b)); if v then cfg.ConquestLevel = v end end)
+            end,
+        })
+        cqEls[#cqEls + 1] = ctl.cqLevel
         ctl.gt = CvM:Combo({
             Label = t("GauntletMode"), Items = labelsOf(GT_MODES),
             Selected = indexOf(GT_MODES, cfg.GauntletMode == "Queue" and "Queue" or "Solo"),

@@ -196,8 +196,10 @@ local i18n = {
         FarmCancelled = "[Gauntlet] 使用者取消，已關閉無盡模式掛機（回大廳不再自動開局）",
         SecAutomation = "自動化", AutoMode = "回大廳自動開局", AutoOff = "關閉",
         AutoGauntlet = "無盡模式 (THE GAUNTLET)", AutoRaid = "突襲 (RAID)", AutoConquest = "征服模式 (CONQUEST)",
+        RaidKind = "突襲種類", RaidDaily = "每日突襲 (DAILY RAID)", RaidHoliday = "節日突襲 (HOLIDAY RAID)", RaidClosedTag = " (未開放)",
+        RaidNotOpen = "[Raid] 節日突襲目前沒有開放，已攔截開局；請改選每日突襲",
         RaidLevel = "突襲難度", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (需等級 15)",
-        RaidDlgTitle = "Z日行動 突襲掛機", RaidDlgDesc = "即將自動加入今日突襲\n難度 %s · 任務端走進據點、結算自動 REPLAY",
+        RaidDlgTitle = "Z日行動 突襲掛機", RaidDlgDesc = "即將自動加入%s\n難度 %s · 任務端走進據點、結算自動 REPLAY",
         RaidCancelled = "[Raid] 使用者取消，已關閉突襲掛機（回大廳不再自動加入）",
         ConquestMap = "征服地圖", ConquestMapAuto = "自動（優先開放地圖）", ConquestLevel = "征服難度",
         ConquestMapLockedTag = " (未開放)", ConquestNotOpen = "[Conquest] 所選地圖尚未開放或戰區未開啟，已攔截開局",
@@ -207,6 +209,24 @@ local i18n = {
         AutoSaved = "[自動化] 已儲存到 ", AutoSaveFailed = "[自動化] 儲存失敗",
         AutoNeedMode = "[自動化] 請先在下拉選單選擇模式", AutoStarting = "[自動化] 立即開局：",
         AutoNotLobby = "[自動化] 目前不在大廳，無法開局",
+        SecImplantAuto = "植入物自動處理", ImplantAutoSell = "背包超量時自動賣出低分植入物（不可復原）",
+        ImplantAutoLock = "自動鎖定高分植入物", ImplantAutoOpen = "自動開啟已持有的植入物箱",
+        ImplantMaxBag = "背包保留件數（超過才賣）",
+        SecImplantRule = "賣出規則", ImplantKeepScore = "幾分以上一律保留", ImplantLockScore = "幾分以上自動鎖定",
+        ImplantKeepBest = "每種特效保留最高分幾件",
+        ImplantSell3 = "可賣史詩", ImplantSell4 = "可賣傳奇", ImplantSell5 = "可賣神話",
+        SecImplantStats = "想要的副詞條（其餘只算 4 成分數）",
+        ImplantStatDamage = "槍械傷害", ImplantStatFireRate = "射速", ImplantStatHead = "爆頭傷害", ImplantStatMag = "彈匣容量",
+        ImplantStatReload = "換彈速度", ImplantStatHealth = "最大生命", ImplantStatArmor = "受傷減免", ImplantStatAbility = "Q 冷卻",
+        ImplantStatUltimate = "E 充能", ImplantStatGadget = "道具充能", ImplantStatSpeed = "移動速度",
+        SecImplantList = "預覽（分數低到高）", ImplantSellNow = "賣出清單上所有可賣的",
+        ImplantSummary = "背包 %d/%d · 可賣 %d 件（+%d）", ImplantNoData = "讀不到植入物資料，功能停用",
+        ImplantChanged = "遊戲的植入物模組已更新，賣出暫停，請先更新腳本",
+        ImplantConfirm = "5 秒內再按一次確認：賣出 %d 件（+%d），不可復原", ImplantNothing = "目前沒有可賣的植入物",
+        ImplantNotLobby = "不在大廳，已停止", ImplantStopped = "連續 3 次沒有回應，已停止（關閉再開啟可重試）",
+        ImplantSold = "已賣出 %d 件", ImplantLocked = "已鎖定 #%d（%d 分）", ImplantOpened = "已開啟 %s 植入物箱",
+        KeepUnknown = "未知", KeepOffer = "重鑄待選", KeepLock = "已鎖定", KeepWorn = "使用中", KeepForged = "重鑄過",
+        KeepTier = "階級保留", KeepScore = "高分", KeepBest = "同種最佳", SellTag = "可賣",
         LangLabel = "Language / 語言", ThemeLabel = "主題", ConsoleTitle = "Z日行動 大廳 (v1.1)",
         ConfigSaveSuccess = "[ZOL] 配置已儲存 -> ", ConfigWriteFailed = "[ZOL] 寫入失敗: ",
         ConfigLoadSuccess = "[ZOL] 配置載入成功", ConfigAutoBypass = "[ZOL] 自動載入已關閉，略過",
@@ -240,8 +260,10 @@ local i18n = {
         FarmCancelled = "[Gauntlet] Cancelled by user, Gauntlet farm turned off (no auto start in the lobby)",
         SecAutomation = "Automation", AutoMode = "Auto start when back in the lobby", AutoOff = "Off",
         AutoGauntlet = "Endless (THE GAUNTLET)", AutoRaid = "Raid (RAID)", AutoConquest = "Conquest (CONQUEST)",
+        RaidKind = "Raid type", RaidDaily = "Daily raid (DAILY RAID)", RaidHoliday = "Holiday raid (HOLIDAY RAID)", RaidClosedTag = " (closed)",
+        RaidNotOpen = "[Raid] No holiday raid is open right now, join blocked; pick the daily raid instead",
         RaidLevel = "Raid difficulty", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (level 15)",
-        RaidDlgTitle = "Zombie Ops Raid Farm", RaidDlgDesc = "Joining today's raid\nDifficulty %s · mission side walks to the point, REPLAY on results",
+        RaidDlgTitle = "Zombie Ops Raid Farm", RaidDlgDesc = "Joining %s\nDifficulty %s · mission side walks to the point, REPLAY on results",
         RaidCancelled = "[Raid] Cancelled by user, Raid farm turned off (no auto join in the lobby)",
         ConquestMap = "Conquest map", ConquestMapAuto = "Auto (open front first)", ConquestLevel = "Conquest difficulty",
         ConquestMapLockedTag = " (Locked)", ConquestNotOpen = "[Conquest] Selected map is locked or war inactive, join blocked",
@@ -251,6 +273,24 @@ local i18n = {
         AutoSaved = "[Automation] Saved to ", AutoSaveFailed = "[Automation] Save failed",
         AutoNeedMode = "[Automation] Pick a mode in the dropdown first", AutoStarting = "[Automation] Starting now: ",
         AutoNotLobby = "[Automation] Not in the lobby, can't start",
+        SecImplantAuto = "Implant automation", ImplantAutoSell = "Auto-sell low scores when over the bag limit (permanent)",
+        ImplantAutoLock = "Auto-lock high scores", ImplantAutoOpen = "Auto-open implant cases you hold",
+        ImplantMaxBag = "Bag size to keep (sells above this)",
+        SecImplantRule = "Sell rules", ImplantKeepScore = "Always keep at or above score", ImplantLockScore = "Auto-lock at or above score",
+        ImplantKeepBest = "Best copies kept per special",
+        ImplantSell3 = "Epic can be sold", ImplantSell4 = "Legendary can be sold", ImplantSell5 = "Mythic can be sold",
+        SecImplantStats = "Wanted stat lines (others count 40%)",
+        ImplantStatDamage = "Gun damage", ImplantStatFireRate = "Fire rate", ImplantStatHead = "Headshot", ImplantStatMag = "Mag size",
+        ImplantStatReload = "Reload", ImplantStatHealth = "Max health", ImplantStatArmor = "Damage taken", ImplantStatAbility = "Q cooldown",
+        ImplantStatUltimate = "E charge", ImplantStatGadget = "Gadgets", ImplantStatSpeed = "Move speed",
+        SecImplantList = "Preview (lowest score first)", ImplantSellNow = "Sell everything marked sellable",
+        ImplantSummary = "Bag %d/%d · %d sellable (+%d)", ImplantNoData = "Can't read implant data, feature disabled",
+        ImplantChanged = "The game's implant modules changed; selling is paused until the script is updated",
+        ImplantConfirm = "Press again within 5 s: sell %d (+%d), permanent", ImplantNothing = "Nothing to sell",
+        ImplantNotLobby = "Not in the lobby, stopped", ImplantStopped = "No response 3 times, stopped (toggle off and on to retry)",
+        ImplantSold = "Sold %d", ImplantLocked = "Locked #%d (score %d)", ImplantOpened = "Opened %s implant case",
+        KeepUnknown = "unknown", KeepOffer = "reroll pending", KeepLock = "locked", KeepWorn = "worn", KeepForged = "reforged",
+        KeepTier = "tier kept", KeepScore = "high score", KeepBest = "best of kind", SellTag = "SELL",
         LangLabel = "Language / 語言", ThemeLabel = "Theme", ConsoleTitle = "Zombie Ops Lobby (v1.1)",
         ConfigSaveSuccess = "[ZOL] Config saved -> ", ConfigWriteFailed = "[ZOL] Write failed: ",
         ConfigLoadSuccess = "[ZOL] Config loaded", ConfigAutoBypass = "[ZOL] Auto load disabled, skipping",
@@ -521,6 +561,8 @@ local BASELINE_HASHES = {
     Missions     = "29632:c0229f83",
     Loot         = "7263:6f320d75",
     Rewards      = "6487:83f5820f",
+    Implants     = "24555:d0bb8533",
+    ImplantPicker = "142688:4b4418a0",
 }
 -- @@GAMECHECK_BASELINE_END
 
@@ -551,6 +593,7 @@ local function writeSkipGate(val)
     end)
 end
 
+local changedKeys: { [string]: boolean } = {}   -- 與基準雜湊不同的模組（植入物賣出會看這裡）
 local function runPreloadGate()
     if readSkipGate() then
         warn("[ZOLPreloadGate] 已設定跳過遊戲異動檢測（不建議）")
@@ -591,6 +634,8 @@ local function runPreloadGate()
         { key = "Missions",     critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Missions" } },
         { key = "Loot",         critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Loot" } },
         { key = "Rewards",      critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Rewards" } },
+        { key = "Implants",     critical = false, hash = true, root = RS,     segs = { "Shared", "Config", "Implants" } },
+        { key = "ImplantPicker", critical = false, hash = true, root = Client, segs = { "ImplantPicker" } },
     }
 
     local missingModules = {}
@@ -610,6 +655,7 @@ local function runPreloadGate()
                 if okB and type(bc) == "string" and #bc > 0 then
                     local cur = fnv1aHex(bc)
                     if cur ~= base then
+                        changedKeys[spec.key] = true
                         if spec.critical then
                             criticalChanged = true
                             changedModules[#changedModules + 1] = string.format("%s (%s -> %s)%s", spec.key, base, cur, isZh and " [關鍵模組已變更!]" or " [CRITICAL CHANGED!]")
@@ -819,11 +865,18 @@ getgenv().ZOLConfig = {
     -- 無盡模式掛機（與任務腳本共用 gauntlet.json）
     GauntletFarm = false, GauntletMode = "Solo", GauntletWave = 30, GauntletStartDelay = 10,
     -- 突襲難度：3 = NIGHTMARE、4 = EXTINCTION
-    RaidFarm = false, RaidLevel = 3,
+    RaidFarm = false, RaidLevel = 3, RaidKind = "Daily",   -- RaidKind："Daily" 每日 / "Holiday" 節日
     -- 征服模式（大廳入口）：Map = "Auto" 或地圖名，Level = 3 / 4
     ConquestFarm = false, ConquestMap = "Auto", ConquestLevel = 3,
     -- 總開關 + 模式；GauntletFarm / RaidFarm / ConquestFarm 由兩者推導
     AutoEnabled = false, AutoMode = "Off",
+    -- 植入物：賣出不可復原，全部預設關閉
+    ImplantAutoSell = false, ImplantAutoLock = false, ImplantAutoOpen = false,
+    ImplantMaxBag = 45, ImplantKeepScore = 65, ImplantLockScore = 80, ImplantKeepBest = 2,
+    ImplantSell3 = true, ImplantSell4 = true, ImplantSell5 = false,
+    ImplantStatDamage = true, ImplantStatFireRate = true, ImplantStatHead = true, ImplantStatMag = true,
+    ImplantStatReload = false, ImplantStatHealth = false, ImplantStatArmor = false, ImplantStatAbility = false,
+    ImplantStatUltimate = false, ImplantStatGadget = false, ImplantStatSpeed = false,
     Theme = "DarkTheme",
     AutoLoadConfig = true, AutoSaveConfig = false, DebugLog = false,
 }
@@ -837,7 +890,7 @@ local autoSaveAutomation = nil
 
 -- 自動化欄位存在 automation.json，lobby.json 不存不讀
 local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true,
-    RaidFarm = true, RaidLevel = true, ConquestFarm = true, ConquestMap = true, ConquestLevel = true,
+    RaidFarm = true, RaidLevel = true, RaidKind = true, ConquestFarm = true, ConquestMap = true, ConquestLevel = true,
     AutoEnabled = true, AutoMode = true }
 
 local function encodeConfig()
@@ -911,16 +964,41 @@ task.spawn(function()
 end)
 
 -- ═══ 自動化開局 ═══
--- 無盡：Play:FireServer("Solo"/"Queue", 任務鍵, 1)；突襲：Raid:FireServer("Join", 難度)
+-- 無盡：Play:FireServer("Solo"/"Queue", 任務鍵, 1)；突襲：Raid:FireServer("Join", 難度, 節日突襲地圖鍵 / nil = 今日突襲)
 -- 回大廳後跳確認倒數再開局；仍在大廳每 25 秒重送，最多 5 次
 local AUTO_PATH = "Tsetingnil_script\\ZombieOps\\automation.json"
 local PlayRemote, TRIALS_KEY = nil, nil
 pcall(function() PlayRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Play", 5) end)
--- 突襲加入（今日突襲由伺服器決定，只送難度）
+-- 每日突襲由伺服器依日期決定，只送難度；節日突襲要另外送地圖鍵
 local RaidRemote = nil
 pcall(function() RaidRemote = RS:WaitForChild("Remotes", 5):WaitForChild("Raid", 5) end)
 local function raidLevel()
     return tonumber(cfg.RaidLevel) == 4 and 4 or 3
+end
+local function raidKind()
+    return cfg.RaidKind == "Holiday" and "Holiday" or "Daily"
+end
+-- 目前開放的節日突襲 → 地圖鍵, 顯示名稱；沒有開放回傳 nil
+-- 條件同遊戲 Rotation.eventRaids，自己讀設定表判斷，不呼叫遊戲函式
+local MissionsCfg, CosmeticsCfg = nil, nil
+pcall(function() MissionsCfg = require(RS.Shared.Config.Missions) end)
+pcall(function() CosmeticsCfg = require(RS.Shared.Config.Cosmetics) end)
+local function holidayRaid(): (string?, string?)
+    if type(MissionsCfg) ~= "table" or type(EventsCfg) ~= "table" then return nil, nil end
+    local events = type(CosmeticsCfg) == "table" and CosmeticsCfg.Events
+    local best: string? = nil
+    for key, m in pairs(MissionsCfg) do
+        if type(m) == "table" and m.Raid and m.Event and not m.Off and m.Live ~= false
+            and (tonumber(m.Opens) or 0) <= workspace:GetServerTimeNow() then
+            local event = EventsCfg[m.Event]
+            local state = type(events) == "table" and events[m.Event]
+            if type(event) == "table" and os.time() < (tonumber(event.Ends) or 0)
+                and type(state) == "table" and state.Live == true and (best == nil or key < best) then
+                best = key
+            end
+        end
+    end
+    return best, best and tostring(MissionsCfg[best].Name) or nil
 end
 -- 征服模式加入（由遠程 Remotes.Conquest:FireServer("Join", level, mapName) 進入）
 local ConquestRemote, ConquestCfg = nil, nil
@@ -1036,6 +1114,7 @@ local function saveAutomation()
     rec.Gauntlet = g
     local r = type(rec.Raid) == "table" and rec.Raid or {}
     r.Level = raidLevel()
+    r.Kind = raidKind()
     rec.Raid = r
     local cq = type(rec.Conquest) == "table" and rec.Conquest or {}
     cq.Map = type(cfg.ConquestMap) == "string" and cfg.ConquestMap or "Auto"
@@ -1067,7 +1146,10 @@ local function loadAutomation()
         if tonumber(g.Wave) then cfg.GauntletWave = tonumber(g.Wave) :: number end
     end
     local r = rec.Raid
-    if type(r) == "table" and tonumber(r.Level) then cfg.RaidLevel = tonumber(r.Level) == 4 and 4 or 3 end
+    if type(r) == "table" then
+        if tonumber(r.Level) then cfg.RaidLevel = tonumber(r.Level) == 4 and 4 or 3 end
+        cfg.RaidKind = r.Kind == "Holiday" and "Holiday" or "Daily"   -- 舊紀錄沒有 Kind = 每日
+    end
     local cq = rec.Conquest
     if type(cq) == "table" then
         if type(cq.Map) == "string" and cq.Map ~= "" then cfg.ConquestMap = cq.Map end
@@ -1078,12 +1160,13 @@ pcall(loadAutomation)
 applyAutoFlags()
 
 local function autoStateSig()
-    return string.format("%s|%s|%d|%s|%d|%d|%s|%d",
+    return string.format("%s|%s|%d|%s|%d|%d|%s|%s|%d",
         tostring(cfg.AutoEnabled == true), autoModeOf(),
         math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),
         cfg.GauntletMode == "Queue" and "Queue" or "Solo",
         math.clamp(math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5, 5, 150),
         raidLevel(),
+        raidKind(),
         tostring(cfg.ConquestMap or "Auto"),
         conquestLevel())
 end
@@ -1186,7 +1269,9 @@ local function showFarmConfirm(seconds)
     if isConquest then
         desc.Text = string.format(t("ConquestDlgDesc"), tostring(pickConquestMap()), conquestLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
     elseif isRaid then
-        desc.Text = string.format(t("RaidDlgDesc"), raidLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
+        local _, holidayName = holidayRaid()
+        local raidName = raidKind() == "Holiday" and t("RaidHoliday") .. " " .. tostring(holidayName) or t("RaidDaily")
+        desc.Text = string.format(t("RaidDlgDesc"), raidName, raidLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
     else
         desc.Text = string.format(t("FarmDlgDesc"), mode, math.floor((tonumber(cfg.GauntletWave) or 30) / 5 + 0.5) * 5)
     end
@@ -1306,6 +1391,12 @@ local function startFarmThread()
             local doCq = farmArmed and mode == "Conquest" and ConquestRemote ~= nil
             if (doGt or doRaid or doCq) and farmTries < 5
                 and (farmSentAt == 0 or os.clock() - farmSentAt >= 25) then
+                -- 節日突襲沒開放：不跳視窗也不改打別的，直接停下
+                if doRaid and raidKind() == "Holiday" and not holidayRaid() then
+                    dlog(t("RaidNotOpen"))
+                    farmArmed, farmArmSource = false, nil
+                    continue
+                end
                 local tag = doCq and "[Conquest]" or (doRaid and "[Raid]" or "[Gauntlet]")
                 if farmTries == 0 then
                     dlog(string.format("%s 跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
@@ -1351,8 +1442,18 @@ local function startFarmThread()
                     pcall(function() ConquestRemote:FireServer("Join", lv, mapName) end)
                 elseif doRaid then
                     local lv = raidLevel()
-                    dlog(string.format("[Raid] 送出加入突襲 難度 %d（第 %d 次）", lv, farmTries))
-                    pcall(function() RaidRemote:FireServer("Join", lv) end)
+                    -- 倒數期間可能改選或活動剛好結束，送出前再查一次
+                    local map = nil
+                    if raidKind() == "Holiday" then
+                        map = holidayRaid()
+                        if not map then
+                            dlog(t("RaidNotOpen"))
+                            farmArmed, farmArmSource = false, nil
+                            continue
+                        end
+                    end
+                    dlog(string.format("[Raid] 送出加入突襲 %s 難度 %d（第 %d 次）", map or "Daily", lv, farmTries))
+                    pcall(function() RaidRemote:FireServer("Join", lv, map) end)
                 else
                     local gm = cfg.GauntletMode == "Queue" and "Queue" or "Solo"
                     dlog(string.format("[Gauntlet] 送出開局 %s %s（第 %d 次）", gm, TRIALS_KEY, farmTries))
@@ -2202,8 +2303,265 @@ if LootRemote and LootRemote:IsA("RemoteEvent") then
     end)
 end
 
+-- ═══ 植入物自動處理 ═══
+-- 資料：LP 屬性 Implants(JSON) = { Items = { {Id, Tier, Special, Value, Lines = { {詞條, 數值, 階級} }, Lock, Offer, Forged} }, On = { 職業 = {Id, Id} }, Cases = { 箱種 = 數量 } }
+-- 遠程 Implants：("Scrap", {Id...}) 賣出、("Lock", Id) 切換鎖定、("Open", 箱種) 開箱 —— 與遊戲 ImplantPicker 相同
+-- 分數 0~100 = 特效數值在區間內的位置 40% + 副詞條（數值 ÷ 神話上限 × 是否想要）平均 60%
+-- 一次只做一件事，等屬性真的變了才做下一件；8 秒沒反應算失敗，連續 3 次停手
+local Implant: any = {
+    STATS = { "Damage", "FireRate", "Head", "Mag", "Reload", "Health", "Armor", "Ability", "Ultimate", "Gadget", "Speed" },
+    status = "", fails = 0, nextAt = 0, triedLock = {},
+}
+do
+    local Cfg: any, Remote: any = nil, nil
+    pcall(function() Cfg = require(RS.Shared.Config.Implants) end)
+    pcall(function() Remote = RS.Remotes:FindFirstChild("Implants") end)
+    if type(Cfg) ~= "table" or type(Cfg.Specials) ~= "table" or type(Cfg.Stats) ~= "table" or type(Cfg.Scrap) ~= "table" then Cfg = nil end
+    local BATCH, TIMEOUT = 10, 8
+    Implant.Most = Cfg and tonumber(Cfg.Most) or 60
+    Implant.ready = Cfg ~= nil and Remote ~= nil
+    Implant.changed = changedKeys.Implants == true or changedKeys.ImplantPicker == true
+
+    local cacheRaw: string?, cacheData: any = nil, nil
+    function Implant.read(): any
+        local raw = LP:GetAttribute("Implants")
+        if type(raw) ~= "string" then return nil end
+        if raw ~= cacheRaw then
+            local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+            cacheRaw = raw
+            -- On（穿戴表）讀不到就無法判斷使用中，整份視為無效
+            local valid = ok and type(data) == "table" and type(data.Items) == "table" and type(data.On) == "table"
+            cacheData = valid and data or nil
+        end
+        return cacheData
+    end
+
+    function Implant.score(item): number?
+        local def = Cfg and Cfg.Specials[item.Special]
+        local value = tonumber(item.Value)
+        if not def or not value or type(def.Range) ~= "table" or type(item.Lines) ~= "table" then return nil end
+        local lo, hi = def.Range[1], def.Range[2]
+        local roll
+        if type(def.Was) == "table" and value < lo then
+            -- 改版前的舊數值：遊戲把舊區間由低到高對應成新區間由差到好
+            roll = (value - def.Was[1]) / math.max(1, def.Was[2] - def.Was[1])
+        else
+            roll = (value - lo) / math.max(1, hi - lo)
+            if def.Least then roll = 1 - roll end
+        end
+        local sum, n = 0, 0
+        for _, line in ipairs(item.Lines) do
+            local stat = type(line) == "table" and Cfg.Stats[line[1]]
+            local v = type(line) == "table" and tonumber(line[2])
+            if not stat or not v then return nil end
+            sum += math.min(v / stat.Range[#stat.Range][2], 1) * (cfg["ImplantStat" .. line[1]] == true and 1 or 0.4)
+            n += 1
+        end
+        return math.floor(100 * (0.4 * math.clamp(roll, 0, 1) + 0.6 * (n > 0 and sum / n or 0)) + 0.5)
+    end
+
+    -- 全部植入物由低分到高分；keep = 保留原因鍵，nil = 可賣
+    function Implant.plan(): ({ any }?, any)
+        local data = Implant.read()
+        if not data or not Cfg then return nil, nil end
+        local worn: { [number]: boolean } = {}
+        for _, slots in pairs(data.On) do
+            if type(slots) == "table" then
+                for _, id in pairs(slots) do
+                    local n = tonumber(id)
+                    if n then worn[n] = true end
+                end
+            end
+        end
+        local rows: { any } = {}
+        for _, item in ipairs(data.Items) do
+            if type(item) == "table" and tonumber(item.Id) then
+                rows[#rows + 1] = { item = item, id = item.Id, score = Implant.score(item) }
+            end
+        end
+        table.sort(rows, function(a, b)
+            local sa, sb = a.score or 101, b.score or 101
+            if sa ~= sb then return sa < sb end
+            return a.id < b.id
+        end)
+        local seen: { [string]: number } = {}
+        for i = #rows, 1, -1 do   -- 從高分往回數，算出同種第幾名
+            local row = rows[i]
+            local item = row.item
+            local kind = tostring(item.Special)
+            seen[kind] = (seen[kind] or 0) + 1
+            local tier = tonumber(item.Tier) or 0
+            row.keep = (not row.score or not Cfg.Scrap[tier]) and "KeepUnknown"
+                or item.Offer ~= nil and "KeepOffer"
+                or item.Lock and "KeepLock"
+                or worn[item.Id] and "KeepWorn"
+                or (tonumber(item.Forged) or 0) > 0 and "KeepForged"
+                or cfg["ImplantSell" .. tier] ~= true and "KeepTier"
+                or row.score >= cfg.ImplantKeepScore and "KeepScore"
+                or seen[kind] <= cfg.ImplantKeepBest and "KeepBest"
+                or nil
+            row.price = tonumber(Cfg.Scrap[tier]) or 0
+        end
+        return rows, data
+    end
+
+    function Implant.sellable(rows: { any }): ({ number }, number)
+        local ids, total = {}, 0
+        for _, row in ipairs(rows) do
+            if not row.keep then
+                ids[#ids + 1] = row.id
+                total += row.price
+            end
+        end
+        return ids, total
+    end
+
+    function Implant.nameOf(item): string
+        local def = Cfg and Cfg.Specials[item.Special]
+        return def and tostring(def.Name) or tostring(item.Special)
+    end
+
+    function Implant.say(text: string)
+        Implant.status = text
+        dlog("[Implant] " .. text)
+        if Implant.refresh then Implant.refresh() end
+    end
+
+    -- 等待中的動作完成了沒：看屬性，不看送出結果
+    local function settled(p, data): boolean
+        if p.kind == "open" then return (tonumber(type(data.Cases) == "table" and data.Cases[p.case]) or 0) < p.had end
+        for _, item in ipairs(data.Items) do
+            if p.kind == "sell" and p.ids[item.Id] then return false end
+            if p.kind == "lock" and item.Id == p.id then return item.Lock and true or false end
+        end
+        return true
+    end
+
+    local function send(p, now: number, ...)
+        p.at = now
+        Implant.pending = p
+        Remote:FireServer(...)
+    end
+
+    local function sell(ids: { number }, now: number)
+        local batch, set = {}, {}
+        for i = 1, math.min(#ids, BATCH) do
+            batch[i] = ids[i]
+            set[ids[i]] = true
+        end
+        send({ kind = "sell", ids = set, n = #batch, done = string.format(t("ImplantSold"), #batch) }, now, "Scrap", batch)
+    end
+
+    function Implant.step()
+        local now = os.clock()
+        local active = cfg.ImplantAutoSell or cfg.ImplantAutoLock or cfg.ImplantAutoOpen or Implant.queue ~= nil
+        if not active and not Implant.pending then
+            Implant.fails = 0
+            return
+        end
+        if not Implant.ready or now < Implant.nextAt then return end
+        Implant.nextAt = now + 0.5
+        local data = Implant.read()
+        if not data then return end
+
+        local p = Implant.pending
+        if p then
+            if settled(p, data) then
+                Implant.pending = nil
+                Implant.fails = 0
+                Implant.nextAt = now + (p.kind == "open" and 3 or 1.5)
+                Implant.say(p.done)
+            elseif now - p.at > TIMEOUT then
+                Implant.pending = nil
+                Implant.fails += 1
+                if Implant.fails >= 3 then
+                    Implant.queue = nil
+                    Implant.say(t("ImplantStopped"))
+                end
+            end
+            return
+        end
+        if Implant.fails >= 3 then return end
+        if not (inLobbyState() and inHq()) then
+            if Implant.queue then
+                Implant.queue = nil
+                Implant.say(t("ImplantNotLobby"))
+            end
+            return
+        end
+
+        local rows = Implant.plan()
+        if not rows then return end
+
+        if cfg.ImplantAutoLock then
+            for i = #rows, 1, -1 do
+                local row = rows[i]
+                -- Lock 是切換：每件只送一次，使用者之後手動解鎖也不會再鎖回去
+                if row.score and row.score >= cfg.ImplantLockScore and not row.item.Lock and not Implant.triedLock[row.id] then
+                    Implant.triedLock[row.id] = true
+                    send({ kind = "lock", id = row.id, done = string.format(t("ImplantLocked"), row.id, row.score) }, now, "Lock", row.id)
+                    return
+                end
+            end
+        end
+
+        if not Implant.changed then
+            local ids = Implant.sellable(rows)
+            if Implant.queue then
+                -- 手動清單：送出前逐件重查，期間被鎖定、穿上或規則改變的就跳過
+                local still = {}
+                for _, id in ipairs(ids) do
+                    if Implant.queue[id] then still[#still + 1] = id end
+                end
+                if #still > 0 then sell(still, now); return end
+                Implant.queue = nil
+            end
+            local over = #data.Items - cfg.ImplantMaxBag
+            if cfg.ImplantAutoSell and over > 0 and #ids > 0 then
+                local lowest = {}
+                for i = 1, math.min(over, #ids) do lowest[i] = ids[i] end
+                sell(lowest, now)
+                return
+            end
+        end
+
+        if cfg.ImplantAutoOpen and #data.Items < Implant.Most and type(data.Cases) == "table" then
+            for _, kind in ipairs(Cfg.CaseOrder or {}) do
+                local had = tonumber(data.Cases[kind]) or 0
+                if had > 0 then
+                    send({ kind = "open", case = kind, had = had, done = string.format(t("ImplantOpened"), kind) }, now, "Open", kind)
+                    return
+                end
+            end
+        end
+    end
+
+    -- 第一次按只列出數量，5 秒內再按一次才排入賣出；確認的是第一次按下時的那份清單
+    function Implant.sellNow()
+        if not Implant.ready then Implant.say(t("ImplantNoData")); return end
+        if Implant.changed then Implant.say(t("ImplantChanged")); return end
+        local rows = Implant.plan()
+        if not rows then Implant.say(t("ImplantNoData")); return end
+        local armed = Implant.armed
+        Implant.armed = nil
+        if armed and os.clock() < armed.till then
+            Implant.fails = 0
+            Implant.queue = armed.set
+            return
+        end
+        local ids, total = Implant.sellable(rows)
+        if #ids == 0 then Implant.say(t("ImplantNothing")); return end
+        local set = {}
+        for _, id in ipairs(ids) do set[id] = true end
+        Implant.armed = { till = os.clock() + 5, set = set }
+        Implant.say(string.format(t("ImplantConfirm"), #ids, total))
+    end
+end
+
 local conn = RunSvc.Heartbeat:Connect(function()
     if _unloaded then return end
+    local okI, errI = pcall(Implant.step)
+    if not okI then dlog("[implant] " .. tostring(errI)) end
     local okD, errD = pcall(dailyStep)
     if not okD then dlog("[daily] " .. tostring(errD)) end
     local okQ, errQ = pcall(questStep)
@@ -2236,6 +2594,7 @@ local function unload()
     pcall(function() if conquestConn then conquestConn:Disconnect() end end)
     pcall(function() if uiConn then uiConn:Disconnect() end end)
     pcall(function() if crateConn then crateConn:Disconnect() end end)
+    pcall(function() if Implant.conn then Implant.conn:Disconnect() end end)
     pcall(function() if Window then Window:Close() end end)
     UiQ.stop = true
     getgenv()._ZOL = nil
@@ -2243,7 +2602,7 @@ end
 getgenv()._ZOL.Unload = unload
 
 -- ═══ GUI（Dear-ReGui）═══
--- 分頁：Main / Box / Set；字體大小同 GTD 大廳（內容 英 14 / 中 16，分頁 英 14 / 中 18）
+-- 分頁：Main / Box / Implant / Set；字體大小同 GTD 大廳（內容 英 14 / 中 16，分頁 英 14 / 中 18）
 local function fontSize() return cfg.Language == "en-us" and 14 or 16 end
 local function tabFontSize() return cfg.Language == "en-us" and 14 or 18 end
 
@@ -2277,6 +2636,8 @@ rebuildGUI = function()
     local okBuild, buildErr = pcall(function()
         if Window then pcall(function() Window:Close() end); Window = nil end
         if crateConn then pcall(function() crateConn:Disconnect() end); crateConn = nil end
+        if Implant.conn then pcall(function() Implant.conn:Disconnect() end); Implant.conn = nil end
+        Implant.refresh = nil
         if not ReGui then return end
 
         local themeName = "DarkTheme"
@@ -2375,6 +2736,7 @@ rebuildGUI = function()
         -- 用陣列（字典的預覽會顯示 key）；回呼拿到文字再對回值
         local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") }, { "Conquest", t("AutoConquest") } }
         local RAID_LEVELS = { { 3, t("RaidNightmare") }, { 4, t("RaidExtinction") } }
+        local RAID_KINDS = { { "Daily", t("RaidDaily") }, { "Holiday", t("RaidHoliday") .. (holidayRaid() and "" or t("RaidClosedTag")) } }
         local GT_MODES = { { "Solo", t("GauntletSolo") }, { "Queue", t("GauntletQueue") } }
         local CQ_MAPS = { { "Auto", t("ConquestMapAuto") } }
         for _, m in ipairs(conquestMapList()) do
@@ -2409,6 +2771,8 @@ rebuildGUI = function()
                 if m then cfg.AutoMode = m end
                 local lv = ctl.raid and valueOf(RAID_LEVELS, ctl.raid.Value)
                 if lv then cfg.RaidLevel = lv end
+                local rk = ctl.raidKind and valueOf(RAID_KINDS, ctl.raidKind.Value)
+                if rk then cfg.RaidKind = rk end
                 local cqm = ctl.cqMap and valueOf(CQ_MAPS, ctl.cqMap.Value)
                 if cqm then cfg.ConquestMap = cqm end
                 local cql = ctl.cqLevel and valueOf(RAID_LEVELS, ctl.cqLevel.Value)
@@ -2484,6 +2848,13 @@ rebuildGUI = function()
             end,
         })
 
+        ctl.raidKind = CvM:Combo({
+            Label = t("RaidKind"), Items = labelsOf(RAID_KINDS), Selected = indexOf(RAID_KINDS, raidKind()),
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(RAID_KINDS, comboLabel(a, b)); if v then cfg.RaidKind = v end end)
+            end,
+        })
+        raidEls[#raidEls + 1] = ctl.raidKind
         ctl.raid = CvM:Combo({
             Label = t("RaidLevel"), Items = labelsOf(RAID_LEVELS), Selected = indexOf(RAID_LEVELS, raidLevel()),
             Callback = function(_, a, b)
@@ -2574,6 +2945,84 @@ rebuildGUI = function()
         end
         refreshHeld()
         crateConn = LP:GetAttributeChangedSignal("Crates"):Connect(function() pcall(refreshHeld) end)
+        end)
+
+        -- ══════════ Implant ══════════
+        safe("Implant", function()
+        local TabImp = Window:CreateTab({ Name = "Implant" })
+        table.insert(tabsList, TabImp)
+        local CvI = TabImp:ScrollingCanvas({ Fill = true })
+        local summary, status, list
+        local queued = false
+
+        local function render()
+            queued = false
+            if _unloaded or not summary then return end
+            local rows = Implant.ready and Implant.plan() or nil
+            if not rows then
+                summary.Text = t("ImplantNoData")
+                return
+            end
+            local ids, total = Implant.sellable(rows)
+            summary.Text = string.format(t("ImplantSummary"), #rows, Implant.Most, #ids, total)
+            status.Text = Implant.status ~= "" and Implant.status or (Implant.changed and t("ImplantChanged") or "-")
+            local lines = {}
+            for i, row in ipairs(rows) do
+                local parts = {}
+                for _, line in ipairs(type(row.item.Lines) == "table" and row.item.Lines or {}) do
+                    parts[#parts + 1] = string.format("%s %s", t("ImplantStat" .. tostring(line[1])), tostring(line[2]))
+                end
+                lines[i] = string.format("[%s] %s  %s %s  (%s)", row.keep and t(row.keep) or t("SellTag"),
+                    tostring(row.score or "?"), Implant.nameOf(row.item), tostring(row.item.Value), table.concat(parts, ", "))
+            end
+            list.Text = table.concat(lines, "\n")
+        end
+        -- 同一輪多次變動只重畫一次；一律交給 UI 執行緒
+        local function refresh()
+            if queued then return end
+            queued = true
+            runOnUi(render)
+        end
+
+        local function slider(key, lo, hi, format)
+            CvI:SliderInt({
+                Label = t(key), Value = math.clamp(tonumber(cfg[key]) or lo, lo, hi), Minimum = lo, Maximum = hi, Format = format,
+                Callback = function(_, v) pcall(function() cfg[key] = math.floor(v + 0.5); refresh() end) end,
+            })
+        end
+
+        CvI:Separator({ Text = t("SecImplantAuto") })
+        check(CvI, "ImplantAutoSell", "ImplantAutoSell", function() Implant.fails = 0 end)
+        slider("ImplantMaxBag", 0, Implant.Most, "%d")
+        check(CvI, "ImplantAutoLock", "ImplantAutoLock", function() Implant.fails = 0 end)
+        slider("ImplantLockScore", 50, 100, "%d")
+        check(CvI, "ImplantAutoOpen", "ImplantAutoOpen", function() Implant.fails = 0 end)
+
+        CvI:Separator({ Text = t("SecImplantRule") })
+        slider("ImplantKeepScore", 0, 100, "%d")
+        slider("ImplantKeepBest", 0, 5, "%d")
+        for tier = 3, 5 do check(CvI, "ImplantSell" .. tier, "ImplantSell" .. tier, refresh) end
+
+        CvI:Separator({ Text = t("SecImplantStats") })
+        local statTable = CvI:Table({ MaxColumns = 2 })
+        local statRow
+        for i, stat in ipairs(Implant.STATS) do
+            if i % 2 == 1 then statRow = statTable:NextRow() end
+            check(statRow:NextColumn(), "ImplantStat" .. stat, "ImplantStat" .. stat, refresh)
+        end
+
+        CvI:Separator({ Text = t("SecImplantList") })
+        summary = CvI:Label({ Text = "-", TextWrapped = true })
+        status = CvI:Label({ Text = "-", TextWrapped = true })
+        CvI:Button({
+            Text = t("ImplantSellNow"), Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Color3.fromRGB(170, 55, 55),
+            Callback = function() pcall(Implant.sellNow) end,
+        })
+        list = CvI:Label({ Text = "-", TextWrapped = true })
+
+        Implant.refresh = refresh
+        refresh()
+        Implant.conn = LP:GetAttributeChangedSignal("Implants"):Connect(refresh)
         end)
 
         -- ══════════ Set ══════════

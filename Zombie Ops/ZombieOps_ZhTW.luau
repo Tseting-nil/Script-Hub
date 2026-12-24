@@ -415,12 +415,12 @@ local IMPLANTS: { [string]: { zh: string, tier: string, desc: string, pat: strin
 		pat = "^(%d+)%% ARC$", fx = "擊殺的子彈會電弧彈射至最多 3 隻殭屍，造成其傷害的 %s%%。", range = "25%~35%" },
 	["HUNTER'S MARK"] = { zh = "獵人印記", tier = "傳奇", desc = "爆頭會標記殭屍 5 秒，全隊對其傷害 +10%~15%。",
 		pat = "^%+(%d+)%% MARK$", fx = "爆頭會標記殭屍 5 秒，全隊對其傷害 +%s%%。", range = "10%~15%" },
-	["TEMPO"] = { zh = "節奏加速", tier = "傳奇", desc = "擊殺有 8%~12% 機率縮短 Q 技能冷卻 3 秒。",
-		pat = "^(%d+)%% Q %-3S$", fx = "擊殺有 %s%% 機率讓 Q 冷卻減少 3 秒。", range = "8%~12%" },
-	["DEAD MAN'S SWITCH"] = { zh = "亡者開關", tier = "傳奇", desc = "倒地時自爆並以衝擊波救起 35~50 格內所有倒地隊友（不含自己，每 3 分鐘一次）。",
-		pat = "^(%d+) STUDS$", fx = "倒地時自爆，衝擊波救起 %s 格內其他所有倒地隊友（不含自己，每 3 分鐘一次）。", range = "35~50 格" },
-	["REAPER"] = { zh = "死神收割", tier = "神話", desc = "子彈直接處決低於 15%~22% 血量的殭屍（不含 Boss，不可疊加）。",
-		pat = "^REAP UNDER (%d+)%%$", fx = "子彈直接處決生命低於 %s%% 的殭屍（Boss 除外，不可疊加）。", range = "15%~22%" },
+	["TEMPO"] = { zh = "節奏加速", tier = "傳奇", desc = "擊殺有 8%~12% 機率縮短 Q 技能冷卻 3 秒（每次冷卻最多縮短 25%，不可疊加）。",
+		pat = "^(%d+)%% Q %-3S$", fx = "擊殺有 %s%% 機率讓 Q 冷卻減少 3 秒（每次冷卻最多縮短 25%%，不可疊加）。", range = "8%~12%" },
+	["DEAD MAN'S SWITCH"] = { zh = "亡者開關", tier = "傳奇", desc = "倒地時自爆並以衝擊波救起 35~50 格內所有倒地隊友（不含自己，每 6 分鐘一次）。",
+		pat = "^(%d+) STUDS$", fx = "倒地時自爆，衝擊波救起 %s 格內其他所有倒地隊友（不含自己，每 6 分鐘一次）。", range = "35~50 格" },
+	["REAPER"] = { zh = "死神收割", tier = "神話", desc = "子彈直接處決低於 10%~15% 血量的殭屍（不含 Boss，不可疊加）。",
+		pat = "^REAP UNDER (%d+)%%$", fx = "子彈直接處決生命低於 %s%% 的殭屍（Boss 除外，不可疊加）。", range = "10%~15%" },
 	["VOID HEART"] = { zh = "虛空之心", tier = "神話", desc = "每 10~14 次擊殺開啟黑洞，吸聚並碾壓周圍殭屍（最快每 5 秒一次）。",
 		pat = "^HOLE EVERY (%d+) KILLS$", fx = "每 %s 次擊殺開啟黑洞，吸入並碾壓周圍殭屍（最快每 5 秒一次）。", range = "10~14 次，越低越好" },
 	["PHOENIX"] = { zh = "不死鳳凰", tier = "神話", desc = "致命傷害時於巨大烈焰爆發中復活並回復 40%~60% 生命，之後 10 秒傷害與射速 +50%（每 6 分鐘一次）。",
@@ -436,17 +436,19 @@ local IMPLANTS: { [string]: { zh: string, tier: string, desc: string, pat: strin
 local IMPLANT_CASES: { [string]: { zh: string, tier: string, desc: string } } = {
 	["IMPLANT CASE"] = {
 		zh = "植入物箱", tier = "史詩 / 傳奇",
-		desc = "陣亡小隊遺留的戰地手術箱。必得史詩植入物，8% 機率開出傳奇。\n取得：夢魘撤離／突襲／征服 10% 機率掉落，或商店 15,000 購買。",
+		desc = "陣亡小隊遺留的戰地手術箱。必得史詩植入物，8% 機率開出傳奇。\n取得：夢魘撤離／突襲 10%、夢魘征服未解放地圖勝利 35%，或商店 15,000 購買。",
 	},
 	["ELITE IMPLANT CASE"] = {
 		zh = "菁英植入物箱", tier = "傳奇 / 神話",
-		desc = "密封黑站箱。必得傳奇植入物，5% 機率神話（50 箱保底）。\n取得：滅絕撤離／突襲／征服 10% 機率掉落，或商店 40,000 購買。",
+		desc = "密封黑站箱。必得傳奇植入物，5% 機率神話（50 箱保底）。\n取得：滅絕撤離／突襲 10%、征服未解放地圖勝利（滅絕 45%、夢魘 10%），或商店 30,000 購買。",
 	},
 	["MYTHIC IMPLANT CASE"] = {
 		zh = "神話植入物箱", tier = "神話",
-		desc = "從未離開實驗室的原型箱。每次開啟必得神話植入物。\n取得：於商店箱子以 Robux 購買。",
+		desc = "從未離開實驗室的原型箱。每次開啟必得神話植入物。\n取得：滅絕征服未解放地圖勝利 2%，或商店以 Robux 購買。",
 	},
 }
+
+local CASE_TIER: { [string]: number } = { ["IMPLANT CASE"] = 3, ["ELITE IMPLANT CASE"] = 4, ["MYTHIC IMPLANT CASE"] = 5 }
 
 -- 植入物動態詞條句型（從卡片內的文字自動翻譯附加顯示）
 local STAT_PATTERNS: { { pat: string, rep: string } } = {
@@ -479,7 +481,9 @@ local STAT_PATTERNS: { { pat: string, rep: string } } = {
 	{ pat = "^%+(%d+)%% MARK$", rep = "特效：+%1%% 標記易傷" },
 	{ pat = "^HEAL EVERY (%d+)S$", rep = "特效：每 %1 秒保命回血" },
 	{ pat = "^%+(%d+)%% EXECUTE$", rep = "特效：+%1%% 斬殺增傷" },
-	{ pat = "^(%d+)%% BLACK HOLE$", rep = "特效：%1%% 黑洞" },
+	{ pat = "^HOLE EVERY (%d+) KILLS$", rep = "特效：每 %1 殺黑洞" },
+	{ pat = "^%+(%d+)%% FRENZY$", rep = "特效：+%1%% 狂熱" },
+	{ pat = "^(%d+)%% CRACK$", rep = "特效：%1%% 碎裂" },
 	{ pat = "^REAP UNDER (%d+)%%$", rep = "特效：處決 %1%% 以下" },
 	{ pat = "^(%d+)%% AMMO BACK$", rep = "特效：%1%% 擊殺回彈" },
 	{ pat = "^(%d+)%% ARC$", rep = "特效：%1%% 電弧彈射" },
@@ -523,31 +527,111 @@ if type(ImplantsCfg) == "table" and type(ImplantsCfg.Stats) == "table" then
 	end
 end
 
--- 數值落在哪個稀有度區間；邊界值同時屬於相鄰兩級，就標成「傳奇／神話」
-local function substatTier(key: string, v: number): string?
+-- 階級顏色直接讀遊戲的 Implants.Colors（= Ui.StarColors），讀不到才用備用值
+local TIER_COLORS: { Color3 } = {
+	Color3.fromRGB(196, 200, 206), Color3.fromRGB(70, 150, 255), Color3.fromRGB(176, 96, 255),
+	Color3.fromRGB(255, 140, 26), Color3.fromRGB(255, 54, 112),
+}
+for i = 1, #TIER_ZH do
+	local c = type(ImplantsCfg) == "table" and type(ImplantsCfg.Colors) == "table" and ImplantsCfg.Colors[i]
+	if typeof(c) == "Color3" then TIER_COLORS[i] = c end
+end
+
+-- 內文上色標記：文字會先跳脫 < >，所以用控制字元包住，fmtLine 最後才換成 RichText
+local function paint(hex: string, text: string): string
+	return "\2" .. hex .. "\3" .. text .. "\4"
+end
+local function tierPaint(tier: number, text: string): string
+	local c = TIER_COLORS[tier]
+	return c and paint("#" .. c:ToHex(), text) or text
+end
+local DIM_HEX = "#A8A08E"
+
+-- 特效定義：遊戲顯示名稱 → { key, Tier, Range, Least }
+local SPECIAL_BY_NAME: { [string]: any } = {}
+if type(ImplantsCfg) == "table" and type(ImplantsCfg.Specials) == "table" then
+	for key, d in pairs(ImplantsCfg.Specials) do
+		if type(d) == "table" and type(d.Name) == "string" and type(d.Range) == "table" then
+			SPECIAL_BY_NAME[d.Name] = { key = key, tier = tonumber(d.Tier) or 1, lo = d.Range[1], hi = d.Range[2], least = d.Least == true }
+		end
+	end
+end
+
+local function substatRanges(key: string): any
 	local s = type(ImplantsCfg) == "table" and type(ImplantsCfg.Stats) == "table" and ImplantsCfg.Stats[key]
-	local ranges = type(s) == "table" and s.Range
-	if type(ranges) ~= "table" then return nil end
+	return type(s) == "table" and type(s.Range) == "table" and s.Range or nil
+end
+
+local function parseSubstat(seg: string): (string?, number?)
+	for _, sp in ipairs(SUBSTAT_PATTERNS) do
+		local v = tonumber(seg:match(sp.pat))
+		if v then return sp.key, v end
+	end
+	return nil, nil
+end
+
+-- 相鄰兩級的區間共用邊界值，光看數字分不出階級：從自己的植入物資料（Implants 屬性）找同一件，取真正的階級
+local ownedRaw: string? = nil
+local ownedItems: { any } = {}
+local function ownedLineTiers(specialKey: string, subs: { any }): { [string]: number }
+	local raw = LP:GetAttribute("Implants")
+	if raw ~= ownedRaw then
+		ownedRaw = raw
+		ownedItems = {}
+		local ok, d = pcall(function() return game:GetService("HttpService"):JSONDecode(raw or "") end)
+		if ok and type(d) == "table" and type(d.Items) == "table" then ownedItems = d.Items end
+	end
+	for _, it in ipairs(ownedItems) do
+		if type(it) == "table" and it.Special == specialKey and type(it.Lines) == "table" and #it.Lines == #subs then
+			local tiers: { [string]: number } = {}
+			local same = true
+			for _, sub in ipairs(subs) do
+				local hit = nil
+				for _, line in ipairs(it.Lines) do
+					if type(line) == "table" and line[1] == sub.key and line[2] == sub.v then hit = tonumber(line[3]) end
+				end
+				if not hit then same = false; break end
+				tiers[sub.key] = hit
+			end
+			if same then return tiers end
+		end
+	end
+	return {}
+end
+
+-- 單條副詞條：本級上色 + 離全階最高差多少；第二行列出這件植入物可能骰到的各階區間（itemTier 不明時列史詩以上）
+local function substatLine(key: string, v: number, knownTier: number?, itemTier: number?): string
+	local text = string.format(SUBSTAT_ZH[key], tostring(v))
+	local ranges = substatRanges(key)
+	if not ranges then return "• " .. text end
 	local hits = {}
 	for t = 1, #TIER_ZH do
 		local r = ranges[t]
-		if type(r) == "table" and tonumber(r[1]) and tonumber(r[2]) and v >= r[1] and v <= r[2] then
-			hits[#hits + 1] = TIER_ZH[t]
+		if type(r) == "table" and v >= r[1] and v <= r[2] then hits[#hits + 1] = t end
+	end
+	local tier = knownTier or hits[1]
+	local name = knownTier and TIER_ZH[knownTier] or nil
+	if not name then
+		local names = {}
+		for _, t in ipairs(hits) do names[#names + 1] = TIER_ZH[t] end
+		name = #names > 0 and table.concat(names, "／") or nil
+	end
+	local unit = SUBSTAT_ZH[key]:find("%%%%") and "%" or ""
+	local odds = type(ImplantsCfg.LineOdds) == "table" and itemTier and ImplantsCfg.LineOdds[itemTier] or nil
+	local parts, top = {}, nil
+	for t = 1, #TIER_ZH do
+		local r = ranges[t]
+		local possible = if odds then (tonumber(odds[t]) or 0) > 0 else t >= 3
+		if type(r) == "table" and possible then
+			parts[#parts + 1] = tierPaint(t, string.format("%s %d~%d%s", TIER_ZH[t], r[1], r[2], unit))
+			top = r[2]
 		end
 	end
-	return #hits > 0 and table.concat(hits, "／") or nil
-end
-
-local function translateSubstat(seg: string): string?
-	for _, sp in ipairs(SUBSTAT_PATTERNS) do
-		local v = seg:match(sp.pat)
-		if v then
-			local line = string.format(SUBSTAT_ZH[sp.key], v)
-			local tier = substatTier(sp.key, tonumber(v) or 0)
-			return tier and (line .. "（" .. tier .. "）") or line
-		end
+	local head = tier and tierPaint(tier, text .. (name and "（" .. name .. "）" or "")) or text
+	if top then
+		head ..= v >= top and paint(DIM_HEX, "  已是最高") or paint(DIM_HEX, string.format("  最高 %d%s", top, unit))
 	end
-	return nil
+	return "• " .. head .. (#parts > 0 and "\n　 " .. table.concat(parts, paint(DIM_HEX, " · ")) or "")
 end
 
 -- ── 3b. 技能 / 道具 / 被動翻譯（以遊戲內部鍵索引，name 為遊戲顯示名稱）──
@@ -830,6 +914,17 @@ local function operatorKit(opKey: string): { { slot: string, key: string } }
 	if type(abil[2]) == "string" then out[#out + 1] = { slot = "E", key = abil[2] } end
 	if type(cls.Passive) == "string" then out[#out + 1] = { slot = "P", key = cls.Passive } end
 	return out
+end
+
+local function operatorStars(opKey: string): number?
+	local classes = type(OperatorCfg) == "table" and OperatorCfg.Classes
+	if type(classes) ~= "table" then return nil end
+	for name, c in pairs(classes) do
+		if type(name) == "string" and name:upper() == opKey then
+			return type(c) == "table" and tonumber(c.Stars) or nil
+		end
+	end
+	return nil
 end
 
 -- 技能數值列（冷卻／持續／次數／充能），找不到設定時回傳 nil
@@ -1219,8 +1314,12 @@ local function addChips(line: string)
 	bodyItems[#bodyItems + 1] = row
 end
 
+local function markup(e: string): string
+	return (e:gsub("\2(#%x+)\3(.-)\4", '<font color="%1">%2</font>'))
+end
+
 local function fmtLine(t: string): string
-	local e = esc(t)
+	local e = markup(esc(t))
 	local prefix = ""
 	local rest = e:match("^•%s*(.*)$")
 	if rest then
@@ -1321,14 +1420,18 @@ conns[#conns + 1] = closeBtn.MouseButton1Click:Connect(function()
 	card.Visible = false
 end)
 
-local function showCard(key: string, tag: string, tagColor: Color3, title: string, body: string)
+local TITLE_COLOR = titleLbl.TextColor3
+-- tier：1~5，標題與圓點改用遊戲的階級顏色（不給就維持原本配色）
+local function showCard(key: string, tag: string, tagColor: Color3, title: string, body: string, tier: number?)
 	if manualHiddenKey == key then return end
 	if currentKey == key and card.Visible and currentBody == body then return end
 	currentKey = key
 	currentBody = body
 	manualHiddenKey = nil
 	tagLbl.Text = tag
-	tagDot.BackgroundColor3 = tagColor
+	local tierColor = tier and TIER_COLORS[tier] or nil
+	tagDot.BackgroundColor3 = tierColor or tagColor
+	titleLbl.TextColor3 = tierColor or TITLE_COLOR
 	local zh, en = title:match("^(.-)%s+%((.+)%)$")
 	if zh and en then
 		titleLbl.Text = esc(zh) .. string.format('  <font size="15" color="%s">%s</font>', MUTED_HEX, esc(en))
@@ -1367,9 +1470,9 @@ end
 local function translateStatLines(segs: { string }): { string }
 	local lines = {}
 	for _, u in ipairs(segs) do
-		local sub = translateSubstat(u)
-		if sub then
-			lines[#lines + 1] = "• " .. sub
+		local key, v = parseSubstat(u)
+		if key and v then
+			lines[#lines + 1] = substatLine(key, v, nil, nil)
 		else
 			for _, rule in ipairs(STAT_PATTERNS) do
 				local rep, n = u:gsub(rule.pat, rule.rep)
@@ -1399,7 +1502,7 @@ local function renderFromCard(cardObj: Instance, guiName: string): boolean
 		if caseInfo then
 			showCard("case:" .. u, "植入物箱", Color3.fromRGB(165, 90, 235),
 				caseInfo.zh .. "  (" .. raw .. ")",
-				"稀有度：" .. caseInfo.tier .. "\n\n" .. caseInfo.desc)
+				"稀有度：" .. caseInfo.tier .. "\n\n" .. caseInfo.desc, CASE_TIER[u])
 			return true
 		end
 
@@ -1409,27 +1512,46 @@ local function renderFromCard(cardObj: Instance, guiName: string): boolean
 		if imp then
 			-- 主詞條（這一件的特效數值）代入效果句；其餘段落才是副詞條
 			local fxValue: string? = nil
-			local subLines = {}
+			local subs = {}
 			for _, seg in ipairs(segs) do
 				local v = not fxValue and seg:match(imp.pat)
 				if v then
 					fxValue = v
 				else
-					local sub = translateSubstat(seg)
-					if sub then subLines[#subLines + 1] = "• " .. sub end
+					local key, n = parseSubstat(seg)
+					if key and n then subs[#subs + 1] = { key = key, v = n } end
 				end
 			end
-			local body = "階級：" .. imp.tier
+			local def = SPECIAL_BY_NAME[u]
+			local tier = def and def.tier or table.find(TIER_ZH, imp.tier)
+			local body = "階級：" .. (tier and tierPaint(tier, TIER_ZH[tier]) or imp.tier)
 			if fxValue then
-				body ..= "\n效果：" .. string.format(imp.fx, fxValue) .. "\n範圍：" .. imp.range
+				local n = tonumber(fxValue) or 0
+				body ..= "\n效果：" .. string.format(imp.fx, tier and tierPaint(tier, fxValue) or fxValue)
+				if def then
+					local best = def.least and def.lo or def.hi
+					local unit = imp.range:find("%", 1, true) and "%" or ""
+					local atBest = if def.least then n <= best else n >= best
+					body ..= string.format("\n範圍：%d~%d%s%s%s", def.lo, def.hi, unit, def.least and "，越低越好" or "",
+						paint(DIM_HEX, atBest and "  已是最好" or string.format("  最好 %d%s", best, unit)))
+				else
+					body ..= "\n範圍：" .. imp.range
+				end
 			else
 				body ..= "\n效果：" .. imp.desc
 			end
-			if #subLines > 0 then
+			local sig = {}
+			if #subs > 0 then
+				local known = def and ownedLineTiers(def.key, subs) or {}
+				local subLines = {}
+				for i, sub in ipairs(subs) do
+					subLines[i] = substatLine(sub.key, sub.v, known[sub.key], tier)
+					sig[i] = sub.key .. sub.v
+				end
 				body ..= "\n\n副詞條：\n" .. table.concat(subLines, "\n")
 			end
-			showCard("imp:" .. impKey .. ":" .. (fxValue or "") .. ":" .. table.concat(subLines, "|"), "植入物",
-				Color3.fromRGB(180, 95, 255), imp.zh .. "  (" .. raw .. ")", body)
+			showCard("imp:" .. impKey .. ":" .. (fxValue or "") .. ":" .. table.concat(sig, "|"), "植入物",
+				Color3.fromRGB(180, 95, 255), imp.zh .. "  (" .. raw .. ")", body, tier)
 			return true
 		end
 
@@ -1437,11 +1559,13 @@ local function renderFromCard(cardObj: Instance, guiName: string): boolean
 		local wep = WEAPONS[u]
 		if wep then
 			local parts = {}
+			local wepTier: number? = nil
 			local wData = (WeaponsCfg and wep.cfgKey) and WeaponsCfg[wep.cfgKey] or nil
 			if type(wData) == "table" then
 				local cls = CLASS_ZH[wData.Class] or tostring(wData.Class or "")
 				local mode = MODE_ZH[wData.Mode] or tostring(wData.Mode or "")
-				local stars = tonumber(wData.Stars) and (tostring(wData.Stars) .. "★") or ""
+				wepTier = tonumber(wData.Stars)
+				local stars = wepTier and tierPaint(wepTier, tostring(wepTier) .. "★") or ""
 				parts[#parts + 1] = string.format("類型：%s · %s  %s", cls, mode, stars)
 				local dmg = tonumber(wData.Damage)
 				local pel = tonumber(wData.Pellets)
@@ -1463,7 +1587,7 @@ local function renderFromCard(cardObj: Instance, guiName: string): boolean
 				parts[#parts + 1] = "\n【" .. wep.powerName .. "】\n" .. wep.powerDesc
 			end
 			showCard("wep:" .. u, "槍械", Color3.fromRGB(220, 125, 40),
-				wep.zh .. "  (" .. raw .. ")", table.concat(parts, "\n"))
+				wep.zh .. "  (" .. raw .. ")", table.concat(parts, "\n"), wepTier)
 			return true
 		end
 
@@ -1485,7 +1609,7 @@ local function renderFromCard(cardObj: Instance, guiName: string): boolean
 				end
 			end
 			showCard("op:" .. u, "角色", Color3.fromRGB(55, 145, 225),
-				op.zh .. "  (" .. raw .. ")", body)
+				op.zh .. "  (" .. raw .. ")", body, operatorStars(u))
 			return true
 		end
 	end

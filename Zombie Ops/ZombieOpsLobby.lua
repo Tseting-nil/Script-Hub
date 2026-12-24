@@ -512,19 +512,19 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 94
+local EXPECTED_PLACE_VERSION = 100
 local BASELINE_HASHES = {
     Gym          = "102689:c9be55d3",
-    VirtualInput = "1783:801e9f13",
-    Strength     = "24003:aa03f3bb",
-    Robux        = "27064:ab24a503",
-    Missions     = "26792:0fd43344",
+    VirtualInput = "1941:692e903b",
+    Strength     = "24040:7b33eff3",
+    Robux        = "28356:4e2dc1db",
+    Missions     = "29632:c0229f83",
     Loot         = "7263:6f320d75",
     Rewards      = "6487:83f5820f",
 }
 -- @@GAMECHECK_BASELINE_END
 
-local ZOL_UPDATE_DATE = "2026/12/20"
+local ZOL_UPDATE_DATE = "2026/12/24"
 local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
 local function readSkipGate()
     local ok, data = pcall(function()
@@ -786,17 +786,22 @@ pcall(function() EventsCfg = require(RS.Shared.Config.Events) end)
 
 local MAX_CLICKS = (Strength and tonumber(Strength.Clicks)) or 6
 
--- 從 VirtualInput.press 的 upvalue 找出 Gym 的 onInput
+-- 從 VirtualInput 的 upvalue 找出 Gym 的 onInput：v96 起清單只在 on / hand，舊版也在 press
 local gymOnInput = nil
 pcall(function()
     local getUps = (debug :: any).getupvalues   -- 執行器擴充
     if not VirtualInput or typeof(getUps) ~= "function" then return end
-    for _, v in pairs(getUps(VirtualInput.press)) do
-        if type(v) == "table" then
-            for _, f in ipairs(v) do
-                if type(f) == "function" then
-                    local src = debug.info(f, "s")
-                    if type(src) == "string" and src:sub(-4) == ".Gym" then gymOnInput = f end
+    for _, key in ipairs({ "on", "press" }) do
+        local fn = VirtualInput[key]
+        if gymOnInput == nil and type(fn) == "function" then
+            for _, v in pairs(getUps(fn)) do
+                if type(v) == "table" then
+                    for _, f in ipairs(v) do
+                        if type(f) == "function" then
+                            local src = debug.info(f, "s")
+                            if type(src) == "string" and src:sub(-4) == ".Gym" then gymOnInput = f end
+                        end
+                    end
                 end
             end
         end

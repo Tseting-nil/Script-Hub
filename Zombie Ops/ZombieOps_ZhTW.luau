@@ -168,7 +168,7 @@ local OPERATORS: { [string]: { zh: string, role: string, desc: string } } = {
 	},
 }
 
--- ── 2. 槍械資料（全 69 把，以 DisplayName 大寫索引）──
+-- ── 2. 槍械資料（全 74 把，以 DisplayName 大寫索引）──
 local CLASS_ZH = {
 	Rifle = "步槍", SMG = "衝鋒槍", Shotgun = "霰彈槍",
 	Sniper = "狙擊槍", LMG = "輕機槍", Pistol = "手槍",
@@ -189,6 +189,26 @@ local WEAPONS: { [string]: { zh: string, cfgKey: string?, powerName: string?, po
 	["NORTHWIND"] = {
 		zh = "北風", cfgKey = "Northwind", powerName = "極度冰凍",
 		powerDesc = "命中會使殭屍陷入寒冷；累積 8 次命中或低血量時將其徹底冰凍。冰凍殭屍死亡時會碎裂：對 10 格內造成 150 傷害並附帶寒冷效果。每 8 次命中可對 Boss 造成 1,200 碎裂傷害、對「勢不可擋」精英造成 750 傷害。",
+	},
+	["SECRET SANTA"] = {
+		zh = "神秘聖誕老人", cfgKey = "SecretSanta", powerName = "驚喜禮物",
+		powerDesc = "拋射禮物，在 14 格內爆裂造成最高 600 傷害，並隨機附帶一種驚喜：冰霜（冰凍，死亡時碎裂）、火焰（每秒燃燒 5% 生命）、電擊（閃電造成 10% 生命傷害並彈射另 4 隻）或大爆炸（20 格內最高 1,000）。六分之一機率為黃金禮物，再拋出 5 個禮物。百分比生命傷害對 Boss 與精英無效。",
+	},
+	["GARLAND"] = {
+		zh = "聖誕花環", cfgKey = "Garland", powerName = "全部點亮",
+		powerDesc = "命中會用聖誕燈串綁住殭屍，並跳接到附近另一隻。每第 8 次命中點亮燈串：被命中的殭屍受到 1,500 傷害，燈串上所有殭屍各受 450 傷害。",
+	},
+	["HO HO HOWITZER"] = {
+		zh = "呵呵榴彈砲", cfgKey = "Howitzer", powerName = "煤炭塊",
+		powerDesc = "子彈貫穿一直線上的所有殭屍。被它擊殺的殭屍會爆炸，對 10 格內造成 300 傷害。",
+	},
+	["SUGARPLUM"] = {
+		zh = "糖梅", cfgKey = "Sugarplum", powerName = "糖分衝刺",
+		powerDesc = "每次擊殺增加 2 層，每第 8 次命中 Boss 增加 1 層。層數提升射速與跑速，10 層時最高 +50% 與 +20%；滿 10 層時擊殺會爆出糖果，對 8 格內造成 180 傷害。最後一次疊層 6 秒後消退。",
+	},
+	["SLEIGHRIDE"] = {
+		zh = "雪橇飛馳", cfgKey = "Sleighride", powerName = "特別快遞",
+		powerDesc = "每發子彈有 30% 機率召喚聖誕老人的雪橇，沿射線投下 6 個禮物：每個對 14 格內造成 600 傷害。",
 	},
 	["DOMINION"] = {
 		zh = "支配者", cfgKey = "Dominion", powerName = "亡者再起",
@@ -370,7 +390,7 @@ local WEAPONS: { [string]: { zh: string, cfgKey: string?, powerName: string?, po
 	["SVD"] = { zh = "SVD 德拉古諾夫狙擊槍", cfgKey = "SVD" },
 }
 
--- ── 3. 植入物特效（全 17 種）與植入物箱（3 種）──
+-- ── 3. 植入物特效（全 19 種）與植入物箱（3 種）──
 -- pat：卡片主詞條格式（取自遊戲 Implants.Specials[].Short），fx：代入該件實際數值的效果句
 local IMPLANTS: { [string]: { zh: string, tier: string, desc: string, pat: string, fx: string, range: string } } = {
 	["TUNGSTEN CORE"] = { zh = "鎢芯穿甲", tier = "史詩", desc = "每發子彈有 15%~25% 機率多穿透 1 隻殭屍。",
@@ -401,12 +421,16 @@ local IMPLANTS: { [string]: { zh: string, tier: string, desc: string, pat: strin
 		pat = "^(%d+) STUDS$", fx = "倒地時自爆，衝擊波救起 %s 格內其他所有倒地隊友（不含自己，每 3 分鐘一次）。", range = "35~50 格" },
 	["REAPER"] = { zh = "死神收割", tier = "神話", desc = "子彈直接處決低於 15%~22% 血量的殭屍（不含 Boss，不可疊加）。",
 		pat = "^REAP UNDER (%d+)%%$", fx = "子彈直接處決生命低於 %s%% 的殭屍（Boss 除外，不可疊加）。", range = "15%~22%" },
-	["VOID HEART"] = { zh = "虛空之心", tier = "神話", desc = "擊殺有 6%~9% 機率開啟黑洞吸聚並碾壓周圍殭屍。",
-		pat = "^(%d+)%% BLACK HOLE$", fx = "擊殺有 %s%% 機率開啟黑洞，吸入並碾壓周圍殭屍。", range = "6%~9%" },
-	["PHOENIX"] = { zh = "不死鳳凰", tier = "神話", desc = "致命傷害時於烈焰爆發中復活並回復 40%~60% 生命（每 4 分鐘一次）。",
-		pat = "^(%d+)%% REBORN$", fx = "受到致命一擊時，於烈焰爆發中以 %s%% 生命復活（每 4 分鐘一次）。", range = "40%~60%" },
+	["VOID HEART"] = { zh = "虛空之心", tier = "神話", desc = "每 10~14 次擊殺開啟黑洞，吸聚並碾壓周圍殭屍（最快每 5 秒一次）。",
+		pat = "^HOLE EVERY (%d+) KILLS$", fx = "每 %s 次擊殺開啟黑洞，吸入並碾壓周圍殭屍（最快每 5 秒一次）。", range = "10~14 次，越低越好" },
+	["PHOENIX"] = { zh = "不死鳳凰", tier = "神話", desc = "致命傷害時於巨大烈焰爆發中復活並回復 40%~60% 生命，之後 10 秒傷害與射速 +50%（每 6 分鐘一次）。",
+		pat = "^(%d+)%% REBORN$", fx = "受到致命一擊時，於巨大烈焰爆發中以 %s%% 生命復活，之後 10 秒傷害與射速 +50%%（每 6 分鐘一次）。", range = "40%~60%" },
 	["AFTERIMAGE"] = { zh = "幽靈殘影", tier = "神話", desc = "25%~35% 命中會觸發殘影補槍：幽靈子彈以同等傷害命中最近的另一隻殭屍。",
 		pat = "^(%d+)%% GHOST HIT$", fx = "%s%% 的命中會再打一次：幽靈子彈以同等傷害命中最近的另一隻殭屍。", range = "25%~35%" },
+	["FRENZY"] = { zh = "狂熱", tier = "神話", desc = "每 30 次擊殺進入狂熱：6 秒內傷害與射速 +20%~30%。",
+		pat = "^%+(%d+)%% FRENZY$", fx = "每 30 次擊殺進入狂熱：6 秒內傷害與射速 +%s%%。", range = "20%~30%" },
+	["FRACTURE"] = { zh = "碎裂", tier = "神話", desc = "每第 5 次命中使殭屍碎裂，造成 200%~250% 傷害（不可疊加）。",
+		pat = "^(%d+)%% CRACK$", fx = "每第 5 次命中使殭屍碎裂，造成 %s%% 傷害（不可疊加）。", range = "200%~250%" },
 }
 
 local IMPLANT_CASES: { [string]: { zh: string, tier: string, desc: string } } = {
@@ -616,6 +640,7 @@ local SKILLS: { [string]: { name: string, zh: string, slot: string, desc: string
 	TwinDeathRay = { name = "TWIN DEATH RAY", zh = "雙重死光", slot = "E", desc = "架設雙光束死光 15 秒，各自瞄準不同殭屍（優先最強目標與 Boss）：主光束每秒 600 傷害、細光束每秒 300 傷害。" },
 	Fortress = { name = "FORTRESS", zh = "堅固堡壘", slot = "E", desc = "80 格內的隊友與士兵被救起、回滿血並獲得 150 護盾（滅絕 330），10 秒內不會倒地或被擊倒且減傷 30%。30 格內殭屍受 400 傷害並震飛暈眩 2 秒，同時展開 30 格硬光穹頂 10 秒：碰觸受 200 傷害並被彈開（Boss 可強行穿過）。" },
 	CriticalMass = { name = "CRITICAL MASS", zh = "臨界質量", slot = "E", desc = "12 秒內 60 格內殭屍只鎖定你；減傷 70%、不會被擊倒，前 3 秒回 120 血。打中你的殭屍爆炸造成 350，每秒 60 格內最近殭屍也會爆炸並連鎖引爆其擊殺目標。結束時必定以滿壓「宣洩爆破」收尾。" },
+	Megaton = { name = "MEGATON", zh = "百萬噸級", slot = "E", desc = "（星界）變成巨漢大小並揮舞巨錘 12 秒：前兩擊對前方 30 格內各造成 1,200 傷害，接著重砸對 40 格內造成 4,000 並震飛。60 格內殭屍只鎖定你；減傷 70%、不會被擊倒，前 3 秒回 120 血。被它擊殺的殭屍會爆炸造成 350 並連鎖。結束時以滿壓「宣洩爆破」收尾。" },
 	Boomsticks = { name = "BOOMSTICKS", zh = "雙管轟炸", slot = "E", desc = "雙持截短散彈槍 14 秒，左右手輪流如手槍般快速開火、免換彈，且每發皆會爆炸。你承受傷害降低 40% 且不會被擊倒；12 格內擊殺回 5 生命並延長 0.5 秒。" },
 
 	-- Mastery 20 技能升級（Q／被動）
@@ -668,11 +693,15 @@ local SKILLS: { [string]: { name: string, zh: string, slot: string, desc: string
 	GravityWell = { name = "GRAVITY WELL", zh = "重力井", slot = "G", desc = "把 40 格內殭屍吸成碾壓團 4 秒（每秒 90），之後爆裂造成 320。" },
 	Thicket = { name = "THICKET", zh = "荊棘叢", slot = "G", desc = "種子在落點周圍 26.5 格長出藤蔓 8 秒。其中殭屍被定身 2 秒後減速一半；我方在其中每秒回復 15。" },
 	HaloDrone = { name = "HALO DRONE", zh = "光環無人機", slot = "G", desc = "派無人機飛向準星中的隊友（最遠 150 格）或最近的倒地隊友，可救起倒地者。雙方獲得 12 秒護盾，抵擋 100 傷害（滅絕難度 220）。護盾破裂時對 18 格內殭屍造成 220 傷害、震飛並暈眩 1.5 秒。" },
-	Hexlink = { name = "HEXLINK", zh = "咒印連結", slot = "G", desc = "24 格咒印場持續 10 秒，連結最多 18 隻殭屍。對其中一隻的傷害會以 65% 傳給其他連結者。Boss 會傳出傷害，但不承受回傳。" },
+	Hexlink = { name = "HEXLINK", zh = "咒印連結", slot = "G", desc = "24 格咒印場持續 10 秒，連結最多 18 隻殭屍。你對其中一隻的傷害會以 65% 傳給其他連結者。Boss 會傳出傷害，但不承受回傳。" },
+	HexDart = { name = "HEX DART", zh = "咒印飛鏢", slot = "G", desc = "（星界）飛鏢命中後，連結周圍 40 格內最多 25 隻殭屍 10 秒。你對其中一隻的傷害會以 60% 傳給其他連結者，不論距離多遠。Boss 會傳出傷害，但不承受回傳。" },
+	ShadowClones = { name = "SHADOW CLONES", zh = "影分身", slot = "G", desc = "（星界）兩個高速影分身持武士刀獵殺殭屍 10 秒，每秒斬擊兩次：對 16 格內造成 200 傷害，6 秒內減速 40% 並承受傷害提升 25%。分身在場時再次使用可延長 10 秒；拔出武士刀的終極技期間也會出現。" },
 	KunaiFan = { name = "KUNAI FAN", zh = "苦無扇", slot = "G", desc = "12 把苦無扇形射出至 55 格：320 傷害，6 秒內減速 40% 並承受傷害提升 25%（Boss 減速 15%）。" },
-	ArcCoil = { name = "ARC COIL", zh = "電弧線圈", slot = "G", desc = "特斯拉線圈每 0.8 秒電擊最多 10 隻殭屍：每隻 190 傷害，並使其 3 秒內承受傷害提升 25%。最多同時 2 座。" },
+	ArcCoil = { name = "ARC COIL", zh = "電弧線圈", slot = "G", desc = "特斯拉線圈每 0.8 秒電擊最多 7 隻殭屍：每隻 190 傷害，並使其 3 秒內承受傷害提升 25%。最多同時 2 座。" },
+	TeslaCage = { name = "TESLA CAGE", zh = "特斯拉牢籠", slot = "G", desc = "（星界）特斯拉線圈每 0.8 秒電擊最多 7 隻殭屍：每隻 190 傷害，3 秒內承受傷害提升 25%。最多同時 3 座；三座彼此在 70 格內會形成電場：進入的殭屍暈眩 1 秒，之後移速減半且承受傷害提升 40%。三座並存時每次電擊為 127。" },
 	Blowout = { name = "BLOWOUT", zh = "宣洩爆破", slot = "G", desc = "以爆炸釋放壓力（受到與造成的攻擊都會累積，挑釁時射擊累積加倍）。空壓：24 格內 500 傷害；滿壓：40 格內 3,750。暈眩最多 2.5 秒並震飛殭屍。之後 4 秒傷害提升 15%，滿壓時最高 50%。" },
 	Grapnel = { name = "GRAPNEL", zh = "鉤爪", slot = "G", desc = "鉤住 100 格內的殭屍或牆面並高速拉近。落地爆炸對 18 格內造成 450 傷害並擊倒 3 秒；之後 5 秒內每發霰彈都會在 12 格內爆炸造成 350 傷害，承受傷害降低 40%，且不會被擊倒或冰凍。" },
+	Firehook = { name = "FIREHOOK", zh = "烈焰鉤爪", slot = "G", desc = "（星界）鉤住 100 格內的殭屍或牆面並高速拉近。落地爆炸造成 450 傷害並擊倒 3 秒；之後 8 秒內承受傷害降低 40%、不會被擊倒，且每發霰彈都會爆炸造成 350，並使殭屍燃燒 4 秒：每發每秒 1% 生命（最高 5%，Boss 僅 0.1%）。" },
 }
 
 local SKILL_BY_NAME: { [string]: string } = {}
@@ -737,9 +766,9 @@ local TREE: { [string]: { name: string, zh: string, text: string } } = {
 	Scholar = { name = "SCHOLAR", zh = "學者", text = "經驗值 +%s" },
 	SecondWind = { name = "SECOND WIND", zh = "重整旗鼓", text = "生命提早 %s 秒開始回復" },
 	Siphon = { name = "SIPHON", zh = "虹吸", text = "擊殺有 %s 機率回復 5 生命" },
-	StaticField = { name = "STATIC FIELD", zh = "靜電場", text = "你 16 格內最多 8 隻殭屍每秒受到 %s 傷害" },
+	StaticField = { name = "STATIC FIELD", zh = "靜電場", text = "受到攻擊後 5 秒內，你 16 格內最多 8 隻殭屍每秒受到 %s 傷害" },
 	SteadyHands = { name = "STEADY HANDS", zh = "穩定雙手", text = "後座力降低 %s" },
-	Stockpile = { name = "STOCKPILE", zh = "囤積", text = "道具可多儲存 %s 次" },
+	Fearless = { name = "FEARLESS", zh = "無畏", text = "使用 E 終極技後 6 秒內受到的傷害降低 %s" },
 	StrongHeart = { name = "STRONG HEART", zh = "強心", text = "隊友救起你的速度快 %s" },
 	SureAim = { name = "SURE AIM", zh = "穩準瞄準", text = "開鏡速度快 %s" },
 	TitanFrame = { name = "TITAN FRAME", zh = "泰坦體魄", text = "最大生命 +%s" },

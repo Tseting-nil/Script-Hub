@@ -1,5 +1,5 @@
 --[[
-	Industrialist 管線與電線自動化（獨立腳本 v2.3）
+	Industrialist 管線與電線自動化（獨立腳本 v2.4）
 
 	自動接管：選管線等級 → 檢查並預覽 → 開始接管。
 	  - 掃描所有沒接上的輸出口、輸入口與斷掉的管線端，依配方配對後自動鋪管並接好方向。
@@ -9,6 +9,7 @@
 	  - 每個斷點都會核對，接不上的用紅色標在場上；接完後再複查一次。
 	  - 沒有選取物件時處理整個廠區；有選取時只處理選取的物件。
 	批量接電：選來源（電線桿／電池／發電機）→ 選目標 → 開始接線。不會放置電線桿。
+	  - 有多個節點的物件（電線桿 A/B/C/D…）可以只選其中幾個節點，點節點本身或按面板的節點鈕都行。
 	選取按鈕會自動拿出遊戲的刪除工具，借用原生的點選與框選；確認框自動取消，不會刪除物件。
 
 	F8 開關介面；卸載：getgenv().__IndustrialistPipeWireAuto.Unload()
@@ -1578,10 +1579,14 @@ local function linked(a, b)
 end
 
 -- 無方向的接點（電線桿 ConnectorA/B…）是同一束線，要一起接；有方向的接口各自獨立
-local function wireGroups(model)
-	local groups, bundles = {}, {}
+-- names 限定只用哪些節點；只有一個電力節點的物件不受影響
+local function wireGroups(model, names)
+	local groups, bundles, count = {}, {}, 0
 	for _, node in ipairs(model.nodes) do
-		if not node.pipe then
+		count += node.pipe and 0 or 1
+	end
+	for _, node in ipairs(model.nodes) do
+		if not node.pipe and (not names or count < 2 or names[node.name]) then
 			if node.input or node.output then
 				table.insert(groups, { node })
 			else
@@ -1597,24 +1602,21 @@ local function wireGroups(model)
 	return groups
 end
 
+-- 同名節點是同一條線路（A 接 A、B 接 B）；沒有同名節點時，單一節點接到對方每個節點
 local function pairGroups(hub, target)
-	local list = {}
-	if #hub == 1 or #target == 1 then
-		for _, a in ipairs(hub) do
-			for _, b in ipairs(target) do
-				table.insert(list, { a, b })
-			end
-		end
-		return list
-	end
+	local same, every = {}, {}
 	for _, a in ipairs(hub) do
 		for _, b in ipairs(target) do
+			table.insert(every, { a, b })
 			if a.name == b.name then
-				table.insert(list, { a, b })
+				table.insert(same, { a, b })
 			end
 		end
 	end
-	return list
+	if #same > 0 then
+		return same
+	end
+	return (#hub == 1 or #target == 1) and every or {}
 end
 
 -- 只有輸出口的物件（風機、發電機、太陽能板）
@@ -1633,16 +1635,17 @@ local function isGenerator(model)
 end
 
 -- 每個目標接到最合適的來源；多台發電機接同一根電線桿時，剩下的發電機也各自接上
-function Wiring.plan(hubSet, targetSet, skipPowered)
+-- nodeNames.source／nodeNames.target：指定的節點名稱集合，nil 代表全部節點
+function Wiring.plan(hubSet, targetSet, skipPowered, nodeNames)
 	local scan = World.scan()
 	local plan = { wires = {}, connected = 0, already = 0, tooFar = {}, noPort = {} }
 	local usage, wired = {}, {}
 
-	local function hubsOf(set)
+	local function hubsOf(set, names)
 		local hubs = {}
 		for instance in pairs(set) do
 			local model = scan.byInstance[instance]
-			for _, group in ipairs(model and wireGroups(model) or {}) do
+			for _, group in ipairs(model and wireGroups(model, names) or {}) do
 				table.insert(hubs, { model = model, group = group })
 				usage[group] = #group[1].outgoing + #group[1].incoming
 			end
@@ -1650,17 +1653,18 @@ function Wiring.plan(hubSet, targetSet, skipPowered)
 		return hubs
 	end
 
-	local function attach(model, hubs)
+	local function attach(model, hubs, names)
 		local choice, sawPort, sawFar, sawLinked = nil, false, false, false
-		for _, target in ipairs(wireGroups(model)) do
+		for _, target in ipairs(wireGroups(model, names)) do
 			local node = target[1]
 			for _, hub in ipairs(hubs) do
-				local wires, legal, near = {}, hub.model ~= model, true
+				local wires, legal, near, existing = {}, hub.model ~= model, true, 0
 				for _, pair in ipairs(legal and pairGroups(hub.group, target) or {}) do
 					local a, b = pair[1], pair[2]
+					-- 已接好的節點跳過，只補同一束裡缺的
 					if linked(a, b) then
-						sawLinked, legal = true, false
-						break
+						existing += 1
+						continue
 					end
 					local fits, inRange = canWire(a, b)
 					if not (fits and inRange) then
@@ -1672,6 +1676,7 @@ function Wiring.plan(hubSet, targetSet, skipPowered)
 					legal, near = legal and fits, near and inRange
 					table.insert(wires, { a, b })
 				end
+				sawLinked = sawLinked or (existing > 0 and #wires == 0)
 				if legal and #wires > 0 then
 					sawPort = true
 					local powered = (node.input and #node.incoming > 0) or (node.output and #node.outgoing > 0)
@@ -1714,14 +1719,14 @@ function Wiring.plan(hubSet, targetSet, skipPowered)
 		end
 	end
 	local states = {}
-	local hubs = hubsOf(hubSet)
+	local hubs = hubsOf(hubSet, nodeNames.source)
 	for _, model in ipairs(pending) do
-		states[model] = attach(model, hubs)
+		states[model] = attach(model, hubs, nodeNames.target)
 	end
-	local receivers = hubsOf(targetSet)
+	local receivers = hubsOf(targetSet, nodeNames.target)
 	for _, model in ipairs(generators) do
 		if not wired[model] then
-			states[model] = attach(model, receivers)
+			states[model] = attach(model, receivers, nodeNames.source)
 			-- 目標已經由其他發電機接上，就不算太遠或沒有接口
 			for _, target in ipairs(pending) do
 				if wired[target] and states[target] == "far" then
@@ -2126,8 +2131,94 @@ end
 
 local Selection = {
 	sets = { pipe = {}, source = {}, target = {} }, boxes = {},
+	nodes = { source = nil, target = nil }, -- 指定的節點名稱集合；nil 代表全部節點
 	kind = nil, starting = false, connections = {},
 }
+
+local MAX_NODE_LABELS = 60
+
+local function powerNodes(model)
+	local list = {}
+	for _, part in ipairs(model:GetChildren()) do
+		if part:IsA("BasePart") and part:GetAttribute("IsPipeNode") == false then
+			table.insert(list, part)
+		end
+	end
+	return list
+end
+
+local function shortName(name)
+	local short = string.gsub(string.gsub(name, "MainConnector$", ""), "^Connector", "")
+	return short ~= "" and short or name
+end
+
+-- 這一側選到的多節點物件，所有可以挑的節點名稱
+function Selection.nodeNames(kind)
+	local seen, names = {}, {}
+	for instance in pairs(Selection.sets[kind]) do
+		local parts = instance.Parent and powerNodes(instance) or {}
+		for _, part in ipairs(#parts > 1 and parts or {}) do
+			if not seen[part.Name] then
+				seen[part.Name] = true
+				table.insert(names, part.Name)
+			end
+		end
+	end
+	table.sort(names)
+	return names, seen
+end
+
+function Selection.toggleNode(kind, name)
+	local chosen = Selection.nodes[kind]
+	if not name then
+		chosen = nil
+	else
+		chosen = chosen and table.clone(chosen) or {}
+		chosen[name] = not chosen[name] or nil
+		if not next(chosen) then
+			chosen = nil
+		end
+	end
+	Selection.nodes[kind] = chosen
+	clearGhosts()
+	Selection.refresh()
+end
+
+-- 點擊位置對準的節點；畫面上兩個節點疊在一起分不清楚時回傳 nil
+local function nodeUnderMouse(model)
+	local parts = powerNodes(model)
+	if #parts < 2 then
+		return nil
+	end
+	local target = LocalPlayer:GetMouse().Target
+	if target and table.find(parts, target) then
+		return target.Name
+	end
+	local mouse, camera = UserInputService:GetMouseLocation(), workspace.CurrentCamera
+	local best, bestGap, secondGap = nil, math.huge, math.huge
+	for _, part in ipairs(parts) do
+		local point, visible = camera:WorldToViewportPoint(part.Position)
+		local gap = visible and (Vector2.new(point.X, point.Y) - mouse).Magnitude or math.huge
+		if gap < bestGap then
+			best, bestGap, secondGap = part.Name, gap, bestGap
+		else
+			secondGap = math.min(secondGap, gap)
+		end
+	end
+	return bestGap <= 16 and secondGap - bestGap >= 12 and best or nil
+end
+
+local function labelNode(part, color, chosen)
+	local board = Instance.new("BillboardGui")
+	board.Adornee, board.AlwaysOnTop, board.Size = part, true, UDim2.fromOffset(#shortName(part.Name) > 2 and 72 or 22, 18)
+	local label = Instance.new("TextLabel")
+	label.Size, label.Text, label.TextSize, label.Font = UDim2.fromScale(1, 1), shortName(part.Name), 12, Enum.Font.GothamBold
+	label.BackgroundColor3, label.TextColor3 = chosen and color or COLORS.row, chosen and COLORS.panel or COLORS.text
+	label.BackgroundTransparency, label.TextTruncate = chosen and 0 or 0.35, Enum.TextTruncate.AtEnd
+	label.Parent = board
+	board.Parent = container
+	table.insert(Selection.boxes, board)
+end
 
 function Selection.refresh()
 	for _, box in ipairs(Selection.boxes) do
@@ -2141,6 +2232,29 @@ function Selection.refresh()
 				box.Adornee, box.Color3, box.LineThickness = instance, COLORS[kind], 0.08
 				box.Parent = container
 				table.insert(Selection.boxes, box)
+			end
+		end
+	end
+	local labels = 0
+	for _, kind in ipairs({ "source", "target" }) do
+		local _, available = Selection.nodeNames(kind)
+		local chosen = Selection.nodes[kind]
+		-- 換成別種物件後，已經不存在的節點名稱不能留著
+		for name in pairs(chosen or {}) do
+			if not available[name] then
+				chosen[name] = nil
+			end
+		end
+		if chosen and not next(chosen) then
+			Selection.nodes[kind], chosen = nil, nil
+		end
+		for instance in pairs(Selection.sets[kind]) do
+			local parts = instance.Parent and powerNodes(instance) or {}
+			if #parts > 1 and labels + #parts <= MAX_NODE_LABELS then
+				labels += #parts
+				for _, part in ipairs(parts) do
+					labelNode(part, COLORS[kind], not chosen or chosen[part.Name] == true)
+				end
 			end
 		end
 	end
@@ -2194,6 +2308,24 @@ function Selection.apply(models, toggle)
 		text ..= string.format("，略過 %d 個沒有%s接口的物件", ignored, kind == "pipe" and "管線" or "電力")
 	end
 	setStatus(text .. "\n可以繼續選，選完按「完成選取」", added + removed > 0 and COLORS.good or COLORS.warn)
+end
+
+-- 直接點節點：還沒選的物件先加入，再切換這個節點
+function Selection.pickNode(kind, model, name)
+	if not Selection.sets[kind][model] then
+		Selection.apply({ model }, false)
+		-- 先前已經挑過同一個節點時保持選取，不要被切換掉
+		if Selection.nodes[kind] and Selection.nodes[kind][name] then
+			return
+		end
+	end
+	Selection.toggleNode(kind, name)
+	local chosen = {}
+	for picked in pairs(Selection.nodes[kind] or {}) do
+		table.insert(chosen, shortName(picked))
+	end
+	table.sort(chosen)
+	setStatus(#chosen > 0 and "使用節點：" .. table.concat(chosen, "、") or "使用全部節點", COLORS.good)
 end
 
 -- ── 遊戲原生的刪除工具：只借它的點選與框選，確認框一律按「取消」，不碰刪除鈕 ──
@@ -2332,12 +2464,16 @@ function Selection.start(kind)
 	table.insert(Selection.connections, workspace.Plots.DescendantAdded:Connect(function(object)
 		if object:IsA("Highlight") and object.FillColor == Color3.new(1, 0, 0) then
 			local model = World.modelOf(object)
+			local kind = Selection.kind
+			local nodeName = model and kind and kind ~= "pipe" and nodeUnderMouse(model) or nil
 			-- 等遊戲這次的點擊處理完再重置，仍在下一次點擊之前
 			task.defer(function()
 				native.event:Fire("unequip")
 				if Selection.kind then
 					native.event:Fire("equip")
-					if model then
+					if model and nodeName and Selection.kind == kind then
+						Selection.pickNode(kind, model, nodeName)
+					elseif model then
 						Selection.apply({ model }, true)
 					end
 				end
@@ -2461,6 +2597,20 @@ function App.refresh()
 		pick.BackgroundColor3 = picking and COLORS.active or COLORS.row
 		setEnabled(pick, not App.busy)
 		setEnabled(widgets[kind .. "Clear"], not App.busy and counts[kind] > 0)
+	end
+	for _, kind in ipairs({ "source", "target" }) do
+		local names, chosen = Selection.nodeNames(kind), Selection.nodes[kind]
+		local chips = widgets[kind .. "Nodes"]
+		chips.frame.Visible = #names > 0
+		for index, chip in ipairs(chips.list) do
+			local name = names[index - 1]
+			local on = index == 1 and not chosen or (chosen ~= nil and name ~= nil and chosen[name] == true)
+			chips.names[index] = name
+			chip.Visible = index == 1 or name ~= nil
+			chip.Text = index == 1 and "全部節點" or name and shortName(name) or ""
+			chip.BackgroundColor3 = on and COLORS.active or COLORS.row
+			setEnabled(chip, not App.busy)
+		end
 	end
 	widgets.pipeCaption.Text = counts.pipe == 0 and "2. 範圍：整個廠區（可不選）" or "2. 範圍：只處理選取的物件"
 	for tier, object in ipairs(widgets.tiers) do
@@ -2657,7 +2807,7 @@ end
 
 local function previewWires()
 	run(function()
-		local plan = Wiring.plan(Selection.sets.source, Selection.sets.target, App.skipPowered)
+		local plan = Wiring.plan(Selection.sets.source, Selection.sets.target, App.skipPowered, Selection.nodes)
 		showWireGhosts(plan)
 		setStatus(string.format("會接 %d 條電線", #plan.wires) .. describeWires(plan), wiresColor(plan))
 	end)
@@ -2665,7 +2815,7 @@ end
 
 local function startWires()
 	run(function()
-		local plan = Wiring.plan(Selection.sets.source, Selection.sets.target, App.skipPowered)
+		local plan = Wiring.plan(Selection.sets.source, Selection.sets.target, App.skipPowered, Selection.nodes)
 		showWireGhosts(plan)
 		local done, problems = Executor.wires(plan, report)
 		clearGhosts()
@@ -2703,6 +2853,27 @@ local function pickRow(parent, kind)
 	end)
 end
 
+-- 節點列：第一顆是「全部節點」，其餘依選到的物件顯示，超出寬度可以左右捲動
+local function nodeRow(parent, kind)
+	local frame = make("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 0, ROW_HEIGHT), BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = order(parent),
+		ScrollBarThickness = 3, ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X,
+		CanvasSize = UDim2.new(), Visible = false,
+	}, parent)
+	list(frame, Enum.FillDirection.Horizontal, 6)
+	local chips = { frame = frame, list = {}, names = {} }
+	for index = 1, 17 do
+		local chip = button(frame, "", 1, COLORS.row, function()
+			Selection.toggleNode(kind, chips.names[index])
+		end)
+		chip.Size, chip.AutomaticSize = UDim2.new(0, 36, 1, -4), Enum.AutomaticSize.X
+		chip.TextTruncate = Enum.TextTruncate.None
+		make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, chip)
+		chips.list[index] = chip
+	end
+	widgets[kind .. "Nodes"] = chips
+end
+
 local function buildPage(name)
 	local page = make("Frame", {
 		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order(body),
@@ -2737,8 +2908,10 @@ local function buildWirePage()
 	local page = buildPage("wire")
 	caption(page, "1. 來源：電線桿、電池、發電設備")
 	pickRow(page, "source")
+	nodeRow(page, "source")
 	caption(page, "2. 目標：要接電的物件")
 	pickRow(page, "target")
+	nodeRow(page, "target")
 	caption(page, "3. 檢查後開始")
 	widgets.powered = button(row(page), "", 1, COLORS.row, function()
 		App.skipPowered = not App.skipPowered
@@ -2819,7 +2992,7 @@ local function buildUI()
 	-- 小螢幕縮小面板，並讓標題列永遠留在畫面內
 	local function fit(position)
 		local screen = workspace.CurrentCamera.ViewportSize
-		scale.Scale = math.clamp((screen.Y - 100) / 460, 0.65, 1)
+		scale.Scale = math.clamp((screen.Y - 100) / 540, 0.65, 1)
 		if position then
 			panel.Position = UDim2.fromOffset(
 				math.clamp(position.X, 0, math.max(0, screen.X - WIDTH * scale.Scale)),

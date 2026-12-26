@@ -1758,10 +1758,7 @@ local function bindResearchSearch()
 			end
 		end
 
-		local okCall, results = pcall(origSearch, {
-			text = "__smart_hit__",
-			words = { "__smart_hit__" },
-		})
+		local okCall, results = pcall(origSearch, { "__smart_hit__" })
 
 		for node, origH in pairs(savedHaystacks) do
 			node.searchHaystack = origH

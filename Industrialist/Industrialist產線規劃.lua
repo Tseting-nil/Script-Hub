@@ -5026,6 +5026,13 @@ function UI.updateHud()
 		App.owned = Game.ownedCounts()
 		UI.renderPin()
 	end
+	if UI.auditActive then
+		local auditInterval = UI.auditDirty and 0.6 or 2.0
+		if now - (UI.auditAt or 0) >= auditInterval then
+			UI.auditDirty, UI.auditAt = false, now
+			UI.refreshAudit(true)
+		end
+	end
 	if App.settings.hud then
 		sampleResearch(now)
 	end
@@ -5076,6 +5083,9 @@ function UI.startHud()
 			Hud.dirty = true
 			if UI.pinned then
 				UI.pinDirty = true
+			end
+			if UI.auditActive then
+				UI.auditDirty = true
 			end
 		end
 	end
@@ -5350,6 +5360,9 @@ end
 
 function UI.clearAudit()
 	UI.auditActive = false
+	UI.auditDirty = false
+	UI.auditAllGood = nil
+	UI.auditAt = 0
 	if UI.auditFolder then
 		UI.auditFolder:Destroy()
 		UI.auditFolder = nil
@@ -5368,6 +5381,103 @@ function UI.clearAudit()
 	end
 end
 
+function UI.refreshAudit(silent)
+	if not App.db or not UI.gui then
+		return
+	end
+	local snap = Game.snapshot()
+	Game.readStates(snap)
+	local live = Live.analyze(App.db, snap)
+	local marks, summary, allGood = Live.audit(App.db, live, App.result)
+	local prevAllGood = UI.auditAllGood
+	UI.auditAllGood = allGood
+	UI.auditAt = os.clock()
+
+	if #marks == 0 then
+		if UI.auditFolder then
+			UI.auditFolder:Destroy()
+			UI.auditFolder = nil
+		end
+		if not silent then
+			UI.clearAudit()
+			UI.toast(summary)
+		else
+			if UI.pinStatus then
+				UI.pinStatus.Text = summary
+				UI.pinStatus.TextColor3 = THEME.dim
+			end
+		end
+		return
+	end
+
+	local folder = UI.auditFolder
+	if not folder or not folder.Parent then
+		folder = Instance.new("Folder")
+		folder.Name = "AuditHighlights"
+		folder.Parent = UI.gui
+		UI.auditFolder = folder
+	end
+
+	-- 差異更新 Highlight，避免修好／重算時發光閃爍
+	local existing = {}
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Highlight") then
+			existing[child.Name] = child
+		end
+	end
+
+	local keep = {}
+	for _, mark in ipairs(marks) do
+		local name = "Audit_" .. mark.id
+		keep[name] = true
+		local palette = AUDIT_COLORS[mark.level] or AUDIT_COLORS.warn
+		local hl = existing[name]
+		if not hl then
+			hl = Instance.new("Highlight")
+			hl.Name = name
+			hl.FillTransparency = 0.48
+			hl.OutlineTransparency = 0
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.Parent = folder
+		end
+		if hl.Adornee ~= mark.instance then
+			hl.Adornee = mark.instance
+		end
+		if hl.FillColor ~= palette.fill then
+			hl.FillColor = palette.fill
+		end
+		if hl.OutlineColor ~= palette.outline then
+			hl.OutlineColor = palette.outline
+		end
+	end
+
+	for name, hl in pairs(existing) do
+		if not keep[name] then
+			hl:Destroy()
+		end
+	end
+
+	UI.auditActive = true
+	if UI.checkButton then
+		UI.checkButton.Text = "清除標記"
+		UI.checkButton.BackgroundColor3 = allGood and THEME.good or THEME.bad
+	end
+	if UI.pinCheckButton then
+		UI.pinCheckButton.Text = "清除"
+		UI.pinCheckButton.BackgroundColor3 = allGood and THEME.good or THEME.bad
+	end
+	if UI.pinStatus then
+		UI.pinStatus.Text = summary
+		UI.pinStatus.TextColor3 = allGood and THEME.good or THEME.warn
+	end
+
+	if not silent then
+		UI.toast(summary)
+	elseif allGood and prevAllGood == false then
+		UI.toast(summary)
+	end
+end
+
 function UI.toggleAudit()
 	if UI.auditActive then
 		UI.clearAudit()
@@ -5377,44 +5487,7 @@ function UI.toggleAudit()
 	if not App.db then
 		return
 	end
-	local snap = Game.snapshot()
-	Game.readStates(snap)
-	local live = Live.analyze(App.db, snap)
-	local marks, summary, allGood = Live.audit(App.db, live, App.result)
-
-	UI.clearAudit()
-	if #marks > 0 and UI.gui then
-		local folder = Instance.new("Folder")
-		folder.Name = "AuditHighlights"
-		folder.Parent = UI.gui
-		UI.auditFolder = folder
-		for _, mark in ipairs(marks) do
-			local palette = AUDIT_COLORS[mark.level] or AUDIT_COLORS.warn
-			local hl = Instance.new("Highlight")
-			hl.Name = "Audit_" .. mark.id
-			hl.Adornee = mark.instance
-			hl.FillColor = palette.fill
-			hl.OutlineColor = palette.outline
-			hl.FillTransparency = 0.48
-			hl.OutlineTransparency = 0
-			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			hl.Parent = folder
-		end
-		UI.auditActive = true
-		if UI.checkButton then
-			UI.checkButton.Text = "清除標記"
-			UI.checkButton.BackgroundColor3 = allGood and THEME.good or THEME.bad
-		end
-		if UI.pinCheckButton then
-			UI.pinCheckButton.Text = "清除"
-			UI.pinCheckButton.BackgroundColor3 = allGood and THEME.good or THEME.bad
-		end
-	end
-	if UI.pinStatus then
-		UI.pinStatus.Text = summary
-		UI.pinStatus.TextColor3 = allGood and THEME.good or THEME.warn
-	end
-	UI.toast(summary)
+	UI.refreshAudit(false)
 end
 
 local function isPress(input)
@@ -5538,6 +5611,9 @@ function App.recompute(rebuild)
 	end
 	if UI.pinned then
 		UI.renderPin()
+	end
+	if UI.auditActive then
+		UI.auditDirty = true
 	end
 	App.save()
 end

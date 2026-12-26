@@ -2243,7 +2243,7 @@ function Live.solve(live)
 				local key = portKey(id, port.name)
 				portLookup[key] = port
 				local isBattery = string.match(model.state or "", "^%d+:%d+$") ~= nil and model.category == "Power"
-				local isRelay = (not port.input and not port.output and (port.flow or 0) > 0 and not isBattery)
+				local isRelay = (not port.input and not port.output and (port.flow or 0) > 0)
 				local isGen = port.output and not port.input
 				nodeMeta[key] = {
 					key = key, id = id, model = model, port = port.name,
@@ -2401,7 +2401,7 @@ function Live.solve(live)
 			local p = pf.poles[meta.id]
 			if not p then
 				p = {
-					id = meta.id, model = meta.model,
+					id = meta.id, model = meta.model, isBattery = meta.isBattery,
 					totalLimit = 0, perNodeLimit = lim, nodeCount = 0,
 					totalActual = 0, totalFull = 0,
 					overloaded = false, nearLimit = false,
@@ -2697,14 +2697,15 @@ local function describePower(db, live, info, card, watch, detail)
 	card.row("電網發電", made, "text", POWER)
 	card.row("電網耗電", U.power(used), "text", POWER)
 
-	-- 單電桿最大吞吐量與各接點負載顯示
+	-- 單電桿／單電池最大吞吐量與各接點負載顯示
 	local pf = live.powerFlow
 	local pole = pf and pf.poles[info.model.id]
 	if pole and pole.totalLimit > 0 then
+		local kindLabel = pole.isBattery and "電池" or "電桿"
 		local capDesc = pole.nodeCount > 1
 			and (U.power(pole.totalLimit) .. "（" .. pole.nodeCount .. " 接點 × " .. U.power(pole.perNodeLimit) .. "）")
 			or U.power(pole.totalLimit)
-		card.row("單電桿上限", capDesc, pole.overloaded and "bad" or (pole.nearLimit and "warn" or "good"), POWER)
+		card.row("單" .. kindLabel .. "上限", capDesc, pole.overloaded and "bad" or (pole.nearLimit and "warn" or "good"), POWER)
 		for _, node in ipairs(pole.nodes) do
 			if node.actual > 0.1 or node.full > 0.1 or pole.nodeCount <= 4 then
 				local loadTone = node.overloaded and "bad" or ((node.nearLimit or (node.limit > 0 and node.actual > node.limit * 0.85)) and "warn" or "good")
@@ -2724,14 +2725,17 @@ local function describePower(db, live, info, card, watch, detail)
 					excess = math.max(excess, node.actual - node.limit)
 				end
 			end
-			card.tip("單電桿吞吐量超載（超出 " .. U.power(excess) .. "），下游會缺電 → 請換高階電線桿或並聯分流", "bad")
+			local fixHint = pole.isBattery and "請換高階電池或並聯多顆電池分流" or "請換高階電線桿或並聯分流"
+			card.tip("單" .. kindLabel .. "吞吐量超載（超出 " .. U.power(excess) .. "），下游會缺電 → " .. fixHint, "bad")
 		elseif pole.nearLimit then
-			card.tip("下游全速運轉時此電桿將超載 → 建議提前換高階電線桿或分流", "warn")
+			local fixHint = pole.isBattery and "建議提前換高階電池或並聯分流" or "建議提前換高階電線桿或分流"
+			card.tip("下游全速運轉時此" .. kindLabel .. "將超載 → " .. fixHint, "warn")
 		end
 	elseif pf and pf.starvedByPole[info.model.id] then
 		local badPole = pf.starvedByPole[info.model.id]
 		local poleZh = db.machines[badPole.model.name] and db.machines[badPole.model.name].zh or badPole.model.name
-		card.tip("上游 " .. poleZh .. " 吞吐量超載（單接點上限 " .. U.power(badPole.perNodeLimit) .. "），可能導致本機缺電", "bad")
+		local limitLabel = badPole.nodeCount > 1 and "單接點上限 " or "最大吞吐量 "
+		card.tip("上游 " .. poleZh .. " 吞吐量超載（" .. limitLabel .. U.power(badPole.perNodeLimit) .. "），可能導致本機缺電", "bad")
 	end
 
 	describeBatteries(db, card, net, used, watch)
@@ -3006,11 +3010,11 @@ local function describeNet(db, live, info, opts, card)
 		local used = net.used[POWER] or 0
 		local low, high, _, open = powerSupply(net)
 		if pole and pole.overloaded then
-			card.verdict, card.tone = "電桿吞吐量超載（下游缺電）", "bad"
+			card.verdict, card.tone = (pole.isBattery and "電池" or "電桿") .. "吞吐量超載（下游缺電）", "bad"
 		elseif not next(open) and used > high and not near(used, high) then
 			card.verdict, card.tone = "電網發電不足（缺電）", "bad"
 		elseif pole and pole.nearLimit then
-			card.verdict, card.tone = "電桿滿載將超載", "warn"
+			card.verdict, card.tone = (pole.isBattery and "電池" or "電桿") .. "滿載將超載", "warn"
 		elseif not next(open) and used > low and not near(used, low) then
 			card.verdict, card.tone = "天氣差時可能缺電", "warn"
 		else
@@ -3537,7 +3541,7 @@ function Live.audit(db, live, result, plan)
 	local issueMarks, okMarks = {}, {}
 	local counts = {
 		deadPipe = 0, deadOut = 0, noPower = 0, noInput = 0,
-		stalled = 0, short = 0, powerShort = 0, poleOverload = 0, poleLimit = 0,
+		stalled = 0, short = 0, powerShort = 0, poleOverload = 0, batteryOverload = 0, poleLimit = 0,
 	}
 	local builtCounts = {}
 	local relatedPoles = {}
@@ -3694,19 +3698,28 @@ function Live.audit(db, live, result, plan)
 		end
 	end
 
-	-- 檢查替本產線供電的上游電線桿：單接點／單電桿最大吞吐量超載直接亮紅光（滿載將超載亮黃光）
+	-- 檢查替本產線供電的上游電線桿與電池：單接點／單設備最大吞吐量超載直接亮紅光（滿載將超載亮黃光）
 	if pf then
 		local poleIds = U.sortedKeys(relatedPoles)
 		table.sort(poleIds, idLess)
 		for _, poleId in ipairs(poleIds) do
 			local pole = pf.poles[poleId]
 			if pole and pole.model and pole.model.instance then
+				local kind = pole.isBattery and "電池" or "電桿"
 				if pole.overloaded then
-					counts.poleOverload = counts.poleOverload + 1
-					pushMark(issueMarks, pole.model, "bad", 1, "單電桿吞吐量超載")
+					if pole.isBattery then
+						counts.batteryOverload = counts.batteryOverload + 1
+					else
+						counts.poleOverload = counts.poleOverload + 1
+					end
+					pushMark(issueMarks, pole.model, "bad", 1, "單" .. kind .. "吞吐量超載")
 				elseif pole.nearLimit then
-					counts.poleOverload = counts.poleOverload + 1
-					pushMark(issueMarks, pole.model, "warn", 3, "電桿滿載將超載")
+					if pole.isBattery then
+						counts.batteryOverload = counts.batteryOverload + 1
+					else
+						counts.poleOverload = counts.poleOverload + 1
+					end
+					pushMark(issueMarks, pole.model, "warn", 3, kind .. "滿載將超載")
 				end
 			end
 		end
@@ -3757,8 +3770,9 @@ function Live.audit(db, live, result, plan)
 
 	local details = {}
 	if counts.poleOverload > 0 then table.insert(details, "電桿超載 " .. counts.poleOverload) end
+	if counts.batteryOverload > 0 then table.insert(details, "電池超載 " .. counts.batteryOverload) end
 	if counts.powerShort > 0 then table.insert(details, "電網缺電 " .. counts.powerShort) end
-	if counts.poleLimit > 0 then table.insert(details, "電桿限流缺電 " .. counts.poleLimit) end
+	if counts.poleLimit > 0 then table.insert(details, "輸電限流缺電 " .. counts.poleLimit) end
 	if counts.deadPipe > 0 then table.insert(details, "管線死路 " .. counts.deadPipe) end
 	if counts.deadOut > 0 then table.insert(details, "輸出進死路 " .. counts.deadOut) end
 	if counts.noPower > 0 then table.insert(details, "沒接電 " .. counts.noPower) end

@@ -2208,6 +2208,275 @@ function Live.solve(live)
 			bump(info.powerNet.demand, POWER, info.idleUse)
 		end
 	end
+
+	-- ── 電力流向與單電桿／單接點最大吞吐量分析 ──
+	local pf = {
+		poles = {},          -- [modelId] = { model, totalLimit, perNodeLimit, nodeCount, totalActual, totalFull, overloaded, nearLimit, nodes = {...} }
+		byNode = {},         -- [portKey] = { id, port, limit, actual, full, overloaded, nearLimit, isRelay, isGen }
+		starvedByPole = {},  -- [machineId] = poleInfo (被超載電桿限流導致缺電的下游機器)
+		upstreamPoles = {},  -- [machineId] = { [poleId] = true }
+	}
+	live.powerFlow = pf
+
+	local actualDemand, fullDemand = {}, {}
+	for _, run in ipairs(runs) do
+		if run.recipe.power > 0 then
+			actualDemand[run.id] = (actualDemand[run.id] or 0) + run.recipe.power * run.use
+			fullDemand[run.id] = (fullDemand[run.id] or 0) + run.recipe.power * run.share
+		end
+	end
+	for id, info in pairs(live.byModel) do
+		if info.idleUse and info.idleUse > 0 then
+			actualDemand[id] = (actualDemand[id] or 0) + info.idleUse
+			fullDemand[id] = (fullDemand[id] or 0) + info.idleUse
+		end
+	end
+
+	local portLookup = {}
+	local inEdges, outEdges = {}, {}
+	local genNodes, batteryNodes = {}, {}
+	local nodeMeta = {}
+
+	for id, model in pairs(live.snap.models) do
+		for _, port in ipairs(model.ports) do
+			if isPowerPort(model, port) then
+				local key = portKey(id, port.name)
+				portLookup[key] = port
+				local isBattery = string.match(model.state or "", "^%d+:%d+$") ~= nil and model.category == "Power"
+				local isRelay = (not port.input and not port.output and (port.flow or 0) > 0 and not isBattery)
+				local isGen = port.output and not port.input
+				nodeMeta[key] = {
+					key = key, id = id, model = model, port = port.name,
+					limit = port.flow or 0, cap = port.cap or 0,
+					input = port.input, output = port.output,
+					isRelay = isRelay, isGen = isGen, isBattery = isBattery,
+				}
+				if isGen then
+					table.insert(genNodes, key)
+				elseif isBattery then
+					table.insert(batteryNodes, key)
+				end
+			end
+		end
+	end
+
+	for _, link in ipairs(live.snap.links) do
+		local aKey = portKey(link[1], link[2])
+		local bKey = portKey(link[3], link[4])
+		if nodeMeta[aKey] and nodeMeta[bKey] and aKey ~= bKey then
+			outEdges[aKey] = outEdges[aKey] or {}
+			inEdges[bKey] = inEdges[bKey] or {}
+			table.insert(outEdges[aKey], bKey)
+			table.insert(inEdges[bKey], aKey)
+		end
+	end
+
+	-- 從發電機（及無發電機時的電池）沿電力箭頭做 BFS 建立無環跳數層級
+	local dist = {}
+	local q = {}
+	for _, k in ipairs(genNodes) do
+		if not dist[k] then
+			dist[k] = 0
+			table.insert(q, k)
+		end
+	end
+	local head = 1
+	while head <= #q do
+		local cur = q[head]
+		head = head + 1
+		local d = dist[cur]
+		for _, nxt in ipairs(outEdges[cur] or {}) do
+			if not dist[nxt] then
+				dist[nxt] = d + 1
+				table.insert(q, nxt)
+			end
+		end
+	end
+	-- 孤島電網（只有電池沒有發電機）也補做一次 BFS
+	for _, k in ipairs(batteryNodes) do
+		if not dist[k] then
+			dist[k] = 0
+			table.insert(q, k)
+			while head <= #q do
+				local cur = q[head]
+				head = head + 1
+				local d = dist[cur]
+				for _, nxt in ipairs(outEdges[cur] or {}) do
+					if not dist[nxt] then
+						dist[nxt] = d + 1
+						table.insert(q, nxt)
+					end
+				end
+			end
+		end
+	end
+
+	-- 初始化每個用電機器接點的自身耗電，並依跳數由遠到近回推給上游電線桿
+	local nodeActual, nodeFull = {}, {}
+	for id, act in pairs(actualDemand) do
+		local ful = fullDemand[id] or act
+		if act > 0 or ful > 0 then
+			local model = live.snap.models[id]
+			local targets = {}
+			if model then
+				for _, port in ipairs(model.ports) do
+					if isPowerPort(model, port) and port.input then
+						local k = portKey(id, port.name)
+						if inEdges[k] and #inEdges[k] > 0 then
+							table.insert(targets, k)
+						end
+					end
+				end
+			end
+			if #targets > 0 then
+				local shareAct = act / #targets
+				local shareFul = ful / #targets
+				for _, k in ipairs(targets) do
+					nodeActual[k] = (nodeActual[k] or 0) + shareAct
+					nodeFull[k] = (nodeFull[k] or 0) + shareFul
+				end
+			end
+		end
+	end
+
+	-- 依跳數由大到小將負載向上游供電來源分攤（同層或更上游皆不回頭，避免環路放大）
+	local ordered = {}
+	for k in pairs(nodeMeta) do
+		table.insert(ordered, k)
+	end
+	table.sort(ordered, function(a, b)
+		local da, dbv = dist[a] or 1e9, dist[b] or 1e9
+		if da ~= dbv then
+			return da > dbv
+		end
+		return a < b
+	end)
+
+	for _, v in ipairs(ordered) do
+		local act = nodeActual[v] or 0
+		local ful = nodeFull[v] or 0
+		if (act > 0 or ful > 0) and inEdges[v] then
+			local dv = dist[v]
+			local parents = {}
+			for _, u in ipairs(inEdges[v]) do
+				local du = dist[u]
+				if (dv and du and du < dv) or (not dv and not du and u < v) then
+					table.insert(parents, u)
+				end
+			end
+			if #parents > 0 then
+				local totalW = 0
+				for _, u in ipairs(parents) do
+					local lim = nodeMeta[u] and nodeMeta[u].limit or 0
+					totalW = totalW + (lim > 0 and lim or 1)
+				end
+				for _, u in ipairs(parents) do
+					local lim = nodeMeta[u] and nodeMeta[u].limit or 0
+					local w = (lim > 0 and lim or 1) / totalW
+					nodeActual[u] = (nodeActual[u] or 0) + act * w
+					nodeFull[u] = (nodeFull[u] or 0) + ful * w
+				end
+			end
+		end
+	end
+
+	-- 彙整每個中繼電線桿與單接點吞吐量狀態
+	local overloadedNodes = {}
+	for k, meta in pairs(nodeMeta) do
+		local act = nodeActual[k] or 0
+		local ful = nodeFull[k] or 0
+		local lim = meta.limit
+		local ov = meta.isRelay and lim > 0 and act > lim + 1
+		local nr = meta.isRelay and lim > 0 and not ov and ful > lim + 1
+		local entry = {
+			key = k, id = meta.id, port = meta.port, limit = lim,
+			actual = act, full = ful, overloaded = ov, nearLimit = nr,
+			isRelay = meta.isRelay, isGen = meta.isGen,
+		}
+		pf.byNode[k] = entry
+		if ov then
+			overloadedNodes[k] = true
+		end
+		if meta.isRelay then
+			local p = pf.poles[meta.id]
+			if not p then
+				p = {
+					id = meta.id, model = meta.model,
+					totalLimit = 0, perNodeLimit = lim, nodeCount = 0,
+					totalActual = 0, totalFull = 0,
+					overloaded = false, nearLimit = false,
+					nodes = {},
+				}
+				pf.poles[meta.id] = p
+			end
+			p.nodeCount = p.nodeCount + 1
+			p.totalLimit = p.totalLimit + lim
+			if lim > 0 and (p.perNodeLimit == 0 or lim < p.perNodeLimit) then
+				p.perNodeLimit = lim
+			end
+			p.totalActual = p.totalActual + act
+			p.totalFull = p.totalFull + ful
+			if ov then p.overloaded = true end
+			if nr then p.nearLimit = true end
+			table.insert(p.nodes, entry)
+		end
+	end
+
+	for _, p in pairs(pf.poles) do
+		table.sort(p.nodes, function(a, b)
+			return a.port < b.port
+		end)
+		if p.totalLimit > 0 then
+			if p.totalActual > p.totalLimit + 1 then
+				p.overloaded = true
+			elseif not p.overloaded and p.totalFull > p.totalLimit + 1 then
+				p.nearLimit = true
+			end
+		end
+	end
+
+	-- 記錄每台用電機器上游經過哪些電線桿，並找出被超載電桿卡住的下游機器
+	for id in pairs(live.byModel) do
+		local model = live.snap.models[id]
+		if model and not pf.poles[id] then
+			local seenNode = {}
+			local bq = {}
+			for _, port in ipairs(model.ports) do
+				if isPowerPort(model, port) and port.input then
+					local k = portKey(id, port.name)
+					seenNode[k] = true
+					table.insert(bq, k)
+				end
+			end
+			local bh = 1
+			local polesForMachine = nil
+			local hitOverloaded = nil
+			while bh <= #bq do
+				local cur = bq[bh]
+				bh = bh + 1
+				for _, u in ipairs(inEdges[cur] or {}) do
+					if not seenNode[u] then
+						seenNode[u] = true
+						local um = nodeMeta[u]
+						if um and um.isRelay then
+							polesForMachine = polesForMachine or {}
+							polesForMachine[um.id] = true
+							if overloadedNodes[u] or (pf.poles[um.id] and pf.poles[um.id].overloaded) then
+								hitOverloaded = hitOverloaded or pf.poles[um.id]
+							end
+							table.insert(bq, u)
+						end
+					end
+				end
+			end
+			if polesForMachine then
+				pf.upstreamPoles[id] = polesForMachine
+			end
+			if hitOverloaded and ((actualDemand[id] or 0) > 0 or (fullDemand[id] or 0) > 0) then
+				pf.starvedByPole[id] = hitOverloaded
+			end
+		end
+	end
 end
 
 -- ── 整理成 HUD 內容 ──
@@ -2427,6 +2696,44 @@ local function describePower(db, live, info, card, watch, detail)
 	local made = next(open) and (low > 0 and "至少 " .. U.power(low) or "未知") or rangeText(low, high)
 	card.row("電網發電", made, "text", POWER)
 	card.row("電網耗電", U.power(used), "text", POWER)
+
+	-- 單電桿最大吞吐量與各接點負載顯示
+	local pf = live.powerFlow
+	local pole = pf and pf.poles[info.model.id]
+	if pole and pole.totalLimit > 0 then
+		local capDesc = pole.nodeCount > 1
+			and (U.power(pole.totalLimit) .. "（" .. pole.nodeCount .. " 接點 × " .. U.power(pole.perNodeLimit) .. "）")
+			or U.power(pole.totalLimit)
+		card.row("單電桿上限", capDesc, pole.overloaded and "bad" or (pole.nearLimit and "warn" or "good"), POWER)
+		for _, node in ipairs(pole.nodes) do
+			if node.actual > 0.1 or node.full > 0.1 or pole.nodeCount <= 4 then
+				local loadTone = node.overloaded and "bad" or ((node.nearLimit or (node.limit > 0 and node.actual > node.limit * 0.85)) and "warn" or "good")
+				local loadText = U.power(node.actual) .. "／" .. U.power(node.limit)
+				if node.overloaded then
+					loadText = loadText .. string.format("（超載 %.0f%%）", (node.actual / node.limit) * 100)
+				elseif node.nearLimit then
+					loadText = loadText .. "（滿載超 " .. U.power(node.full - node.limit) .. "）"
+				end
+				card.row("　" .. node.port, loadText, loadTone, POWER)
+			end
+		end
+		if pole.overloaded then
+			local excess = math.max(0, pole.totalActual - pole.totalLimit)
+			for _, node in ipairs(pole.nodes) do
+				if node.overloaded then
+					excess = math.max(excess, node.actual - node.limit)
+				end
+			end
+			card.tip("單電桿吞吐量超載（超出 " .. U.power(excess) .. "），下游會缺電 → 請換高階電線桿或並聯分流", "bad")
+		elseif pole.nearLimit then
+			card.tip("下游全速運轉時此電桿將超載 → 建議提前換高階電線桿或分流", "warn")
+		end
+	elseif pf and pf.starvedByPole[info.model.id] then
+		local badPole = pf.starvedByPole[info.model.id]
+		local poleZh = db.machines[badPole.model.name] and db.machines[badPole.model.name].zh or badPole.model.name
+		card.tip("上游 " .. poleZh .. " 吞吐量超載（單接點上限 " .. U.power(badPole.perNodeLimit) .. "），可能導致本機缺電", "bad")
+	end
+
 	describeBatteries(db, card, net, used, watch)
 	if detail and next(weather) then
 		card.tip(countText(db, weather) .. " 隨天氣變動，用 Wiki 範圍估算", "dim")
@@ -2693,7 +3000,22 @@ local function describeNet(db, live, info, opts, card)
 			card.row("本機發電", rangeText(range[1], range[2]), "good", POWER)
 		end
 		describePower(db, live, info, card, opts.watch, true)
-		card.verdict = "電網"
+		local pf = live.powerFlow
+		local pole = pf and pf.poles[info.model.id]
+		local net = info.powerNet
+		local used = net.used[POWER] or 0
+		local low, high, _, open = powerSupply(net)
+		if pole and pole.overloaded then
+			card.verdict, card.tone = "電桿吞吐量超載（下游缺電）", "bad"
+		elseif not next(open) and used > high and not near(used, high) then
+			card.verdict, card.tone = "電網發電不足（缺電）", "bad"
+		elseif pole and pole.nearLimit then
+			card.verdict, card.tone = "電桿滿載將超載", "warn"
+		elseif not next(open) and used > low and not near(used, low) then
+			card.verdict, card.tone = "天氣差時可能缺電", "warn"
+		else
+			card.verdict, card.tone = "電網正常", "good"
+		end
 	end
 	if any then
 		card.verdict, card.tone = unbalanced and "未配平" or "已配平", unbalanced and "warn" or "good"
@@ -3211,9 +3533,34 @@ function Live.audit(db, live, result, plan)
 	table.sort(scopeIds, idLess)
 
 	local flow = live.flow or { reached = {}, inDeg = {}, outDeg = {} }
+	local pf = live.powerFlow
 	local issueMarks, okMarks = {}, {}
-	local counts = { deadPipe = 0, deadOut = 0, noPower = 0, noInput = 0, stalled = 0, short = 0 }
+	local counts = {
+		deadPipe = 0, deadOut = 0, noPower = 0, noInput = 0,
+		stalled = 0, short = 0, powerShort = 0, poleOverload = 0, poleLimit = 0,
+	}
 	local builtCounts = {}
+	local relatedPoles = {}
+	local weatherPowerRisk = false
+
+	-- 檢查某個電網是否處於發電不足狀態
+	local netPowerState = {}
+	local function getNetPowerState(net)
+		if not net then return "ok" end
+		if netPowerState[net] then return netPowerState[net] end
+		local used = net.used[POWER] or 0
+		local low, high, _, open = powerSupply(net)
+		local st = "ok"
+		if not next(open) and used > 0 then
+			if used > high and not near(used, high) then
+				st = "short"
+			elseif used > low and not near(used, low) then
+				st = "weather"
+			end
+		end
+		netPowerState[net] = st
+		return st
+	end
 
 	local function pushMark(list, model, level, priority, reason)
 		if model and model.instance then
@@ -3240,6 +3587,12 @@ function Live.audit(db, live, result, plan)
 				end
 			elseif not model.transport and db.machines[model.name] then
 				builtCounts[model.name] = (builtCounts[model.name] or 0) + 1
+				if pf and pf.upstreamPoles[id] then
+					for poleId in pairs(pf.upstreamPoles[id]) do
+						relatedPoles[poleId] = true
+					end
+				end
+
 				local level, priority, reason = nil, 99, nil
 				local function flag(lv, pr, rs)
 					if pr < priority then
@@ -3258,54 +3611,70 @@ function Live.audit(db, live, result, plan)
 					if needsPower and info.powerNet and not isWired(live, info) then
 						counts.noPower = counts.noPower + 1
 						flag("bad", 2, "未接電線")
-					elseif #info.runs == 0 then
-						counts.noInput = counts.noInput + 1
-						flag("bad", 2, "沒有原料")
 					else
-						local hasNoInput, hasDeadOut, hasShort, hasStalled = false, false, false, false
-						for _, run in ipairs(info.runs) do
-							for _, input in ipairs(run.inputs) do
-								if #input.nets == 0 then
-									hasNoInput = true
-								else
-									local supply, demand = totals(input.nets, input.item, "supply"), totals(input.nets, input.item, "demand")
-									if supply < demand and not near(supply, demand) then
-										hasShort = true
-									end
-								end
+						if needsPower and info.powerNet then
+							local pState = getNetPowerState(info.powerNet)
+							if pState == "short" then
+								counts.powerShort = counts.powerShort + 1
+								flag("bad", 2, "電網發電不足缺電")
+							elseif pState == "weather" then
+								weatherPowerRisk = true
 							end
-							for _, output in ipairs(run.outputs) do
-								if not output.open then
-									local hasExit = false
-									for _, net in ipairs(output.nets) do
-										if next(net.sinks) or next(net.tanks) or net.eaters[output.item] then
-											hasExit = true
-											break
+							if pf and pf.starvedByPole[id] then
+								counts.poleLimit = counts.poleLimit + 1
+								flag("warn", 3, "上游電桿超載導致缺電")
+							end
+						end
+
+						if #info.runs == 0 then
+							counts.noInput = counts.noInput + 1
+							flag("bad", 2, "沒有原料")
+						else
+							local hasNoInput, hasDeadOut, hasShort, hasStalled = false, false, false, false
+							for _, run in ipairs(info.runs) do
+								for _, input in ipairs(run.inputs) do
+									if #input.nets == 0 then
+										hasNoInput = true
+									else
+										local supply, demand = totals(input.nets, input.item, "supply"), totals(input.nets, input.item, "demand")
+										if supply < demand and not near(supply, demand) then
+											hasShort = true
 										end
 									end
-									if not hasExit then
-										hasDeadOut = true
+								end
+								for _, output in ipairs(run.outputs) do
+									if not output.open then
+										local hasExit = false
+										for _, net in ipairs(output.nets) do
+											if next(net.sinks) or next(net.tanks) or net.eaters[output.item] then
+												hasExit = true
+												break
+											end
+										end
+										if not hasExit then
+											hasDeadOut = true
+										end
+									elseif #output.nets > 0 then
+										hasStalled = true
 									end
-								elseif #output.nets > 0 then
-									hasStalled = true
 								end
 							end
-						end
-						if can - use > 0.005 then
-							hasStalled = true
-						end
-						if hasNoInput then
-							counts.noInput = counts.noInput + 1
-							flag("bad", 2, "缺少輸入管線")
-						elseif hasDeadOut then
-							counts.deadOut = counts.deadOut + 1
-							flag("bad", 2, "輸出流向死路")
-						elseif hasStalled then
-							counts.stalled = counts.stalled + 1
-							flag("warn", 3, "下游停住或無去處")
-						elseif hasShort then
-							counts.short = counts.short + 1
-							flag("warn", 3, "原料不足未配平")
+							if can - use > 0.005 then
+								hasStalled = true
+							end
+							if hasNoInput then
+								counts.noInput = counts.noInput + 1
+								flag("bad", 2, "缺少輸入管線")
+							elseif hasDeadOut then
+								counts.deadOut = counts.deadOut + 1
+								flag("bad", 2, "輸出流向死路")
+							elseif hasStalled then
+								counts.stalled = counts.stalled + 1
+								flag("warn", 3, "下游停住或無去處")
+							elseif hasShort then
+								counts.short = counts.short + 1
+								flag("warn", 3, "原料不足未配平")
+							end
 						end
 					end
 				else
@@ -3320,6 +3689,24 @@ function Live.audit(db, live, result, plan)
 					pushMark(issueMarks, model, level, priority, reason)
 				else
 					pushMark(okMarks, model, "good", 10, "正常")
+				end
+			end
+		end
+	end
+
+	-- 檢查替本產線供電的上游電線桿：單接點／單電桿最大吞吐量超載直接亮紅光（滿載將超載亮黃光）
+	if pf then
+		local poleIds = U.sortedKeys(relatedPoles)
+		table.sort(poleIds, idLess)
+		for _, poleId in ipairs(poleIds) do
+			local pole = pf.poles[poleId]
+			if pole and pole.model and pole.model.instance then
+				if pole.overloaded then
+					counts.poleOverload = counts.poleOverload + 1
+					pushMark(issueMarks, pole.model, "bad", 1, "單電桿吞吐量超載")
+				elseif pole.nearLimit then
+					counts.poleOverload = counts.poleOverload + 1
+					pushMark(issueMarks, pole.model, "warn", 3, "電桿滿載將超載")
 				end
 			end
 		end
@@ -3363,11 +3750,15 @@ function Live.audit(db, live, result, plan)
 
 	if totalIssues == 0 then
 		local summary = string.format("檢測通過（%d 組產線，%d 台全正常）", matchedGroupCount, totalOk)
+			.. (weatherPowerRisk and "｜⚠ 天氣差時電網可能缺電" or "")
 			.. (#missingParts > 0 and ("；單份差額：" .. table.concat(missingParts, "、")) or "")
 		return marks, summary, true
 	end
 
 	local details = {}
+	if counts.poleOverload > 0 then table.insert(details, "電桿超載 " .. counts.poleOverload) end
+	if counts.powerShort > 0 then table.insert(details, "電網缺電 " .. counts.powerShort) end
+	if counts.poleLimit > 0 then table.insert(details, "電桿限流缺電 " .. counts.poleLimit) end
 	if counts.deadPipe > 0 then table.insert(details, "管線死路 " .. counts.deadPipe) end
 	if counts.deadOut > 0 then table.insert(details, "輸出進死路 " .. counts.deadOut) end
 	if counts.noPower > 0 then table.insert(details, "沒接電 " .. counts.noPower) end
@@ -3583,6 +3974,8 @@ function Game.snapshot()
 							name = part.Name, pipe = isPipe,
 							input = part:GetAttribute("Input") == true, output = part:GetAttribute("Output") == true,
 							liquid = part:GetAttribute("IsLiquid") == true,
+							flow = (tonumber(part:GetAttribute("Flowrate")) or 0) * 6,
+							cap = tonumber(part:GetAttribute("Capacity")) or 0,
 							tip = part:GetAttribute("Tip") or "", use = part:GetAttribute("Support1"),
 						})
 						-- 遊戲用 ArrowBody<目標編號><目標接口> 標示這個接口流向哪裡

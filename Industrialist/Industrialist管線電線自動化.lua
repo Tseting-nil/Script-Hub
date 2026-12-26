@@ -1,5 +1,5 @@
 --[[
-	Industrialist 管線與電線自動化（獨立腳本 v2.4）
+	Industrialist 管線與電線自動化（獨立腳本 v2.6）
 
 	自動接管：選管線等級 → 檢查並預覽 → 開始接管。
 	  - 掃描所有沒接上的輸出口、輸入口與斷掉的管線端，依配方配對後自動鋪管並接好方向。
@@ -7,6 +7,7 @@
 	  - 流向檢測：出口流不到入口的管段會標出紫色箭頭，開始接管時一併反轉；
 	    管身朝錯方向的直管會刪除後以正確方向重放。
 	  - 每個斷點都會核對，接不上的用紅色標在場上；接完後再複查一次。
+	  - 等級替換：開啟「既有管線」開關後，選取範圍內的管會原地換成所選等級（1 級、2 級可互換）。
 	  - 沒有選取物件時處理整個廠區；有選取時只處理選取的物件。
 	批量接電：選來源（電線桿／電池／發電機）→ 選目標 → 開始接線。不會放置電線桿。
 	  - 有多個節點的物件（電線桿 A/B/C/D…）可以只選其中幾個節點，點節點本身或按面板的節點鈕都行。
@@ -367,50 +368,6 @@ function Recipes.itemsOf(node)
 	return next(all) and all or nil
 end
 
--- 沿管線往上游或下游找到真正的機器接口，合併它們的物品
-local function traceItems(node, field)
-	local seen, queue, items, head = { [node.model] = true }, { node.model }, {}, 1
-	while head <= #queue do
-		local model = queue[head]
-		head += 1
-		for _, port in ipairs(model.nodes) do
-			for _, other in ipairs(port.pipe and port[field] or {}) do
-				if other.model.isPipe then
-					if not seen[other.model] then
-						seen[other.model] = true
-						table.insert(queue, other.model)
-					end
-				else
-					for name in pairs(Recipes.itemsOf(other) or {}) do
-						items[name] = true
-					end
-				end
-			end
-		end
-	end
-	return next(items) and items or nil
-end
-
-local function flowsInto(fromModel, target)
-	local seen, queue, head = { [fromModel] = true }, { fromModel }, 1
-	while head <= #queue do
-		local model = queue[head]
-		head += 1
-		if model == target then
-			return true
-		end
-		for _, port in ipairs(model.nodes) do
-			for _, other in ipairs(port.pipe and port.outgoing or {}) do
-				if other.model.isPipe and not seen[other.model] then
-					seen[other.model] = true
-					table.insert(queue, other.model)
-				end
-			end
-		end
-	end
-	return false
-end
-
 -- ═══════════════════════════════════════════════════════════════
 --  4. 流向檢測：每個出口都要流得到入口，走不到就找出該反轉的連線
 -- ═══════════════════════════════════════════════════════════════
@@ -559,132 +516,6 @@ local function freeFaces(node)
 	return faces
 end
 
--- 被缺口切斷的管段只剩出口或只剩入口，剪斷法判斷不出方向；改成朝最靠近其他管網的開口流
-function Flow.orientOpen(graph, scan)
-	local groups, groupOf = {}, {}
-	for _, entry in ipairs(graph.order) do
-		if not groupOf[entry] then
-			local seen, queue = reach(entry, "any")
-			local sources, sinks = countEnds(queue)
-			local group = { members = queue, sources = sources, sinks = sinks, open = {} }
-			for member in pairs(seen) do
-				groupOf[member] = group
-				-- 交叉管的兩條通道分不出哪一面屬於哪條，不當作開口
-				if member.ref.model and #member.ref.model.nodes == 1 then
-					for _, face in ipairs(freeFaces(member.ref)) do
-						table.insert(group.open, { entry = member, face = face })
-					end
-				end
-			end
-			table.insert(groups, group)
-		end
-	end
-	-- 還沒接管的機器接口也算缺口的一側
-	for _, model in pairs(scan.models) do
-		for _, node in ipairs(model.isPipe and {} or model.nodes) do
-			local source = node.output and #node.outgoing == 0
-			if node.pipe and (source or (node.input and #node.incoming == 0)) then
-				local entry = { ref = node, edges = {}, sources = source and { node } or {}, sinks = source and {} or { node } }
-				local group = { members = { entry }, sources = #entry.sources, sinks = #entry.sinks, open = {} }
-				for _, face in ipairs(node.faces) do
-					table.insert(group.open, { entry = entry, face = face })
-				end
-				table.insert(groups, group)
-			end
-		end
-	end
-
-	local function gapTo(group, opening)
-		local best, across = math.huge, nil
-		for _, other in ipairs(groups) do
-			if other ~= group then
-				for _, target in ipairs(other.open) do
-					local a, b = opening.entry.ref, target.entry.ref
-					if a.liquid == b.liquid and a.type == b.type then
-						local facing = opening.face.dir == opposite(target.face.dir)
-							and (opening.face.x == target.face.x or opening.face.z == target.face.z)
-						local gap = math.abs(opening.face.x - target.face.x) + math.abs(opening.face.z - target.face.z)
-						-- 開口朝著同一格（缺一節彎管）也算在對面
-						local opposing = facing or gap <= 2
-						gap += opposing and 0 or 50
-						if gap < best then
-							best, across = gap, opposing and { entry = target.entry, group = other } or nil
-						end
-					end
-				end
-			end
-		end
-		return best, across
-	end
-
-	-- 缺口對面若是沒接任何機器的殘段，方向要順著這一側：inward 表示從開口往內流
-	local function alignStub(start, inward)
-		local current, previous = start, nil
-		while #current.sources == 0 and #current.sinks == 0 do
-			local onward, count = nil, 0
-			for _, edge in ipairs(current.edges) do
-				if edge ~= previous then
-					onward, count = edge, count + 1
-				end
-			end
-			if count ~= 1 or onward.fixed then
-				return
-			end
-			local other = onward.from == current and onward.to or onward.from
-			if (inward and onward.from or onward.to) ~= current then
-				flip(onward)
-			end
-			current, previous = other, onward
-		end
-	end
-
-	for _, group in ipairs(groups) do
-		local draining = group.sources > 0 and group.sinks == 0
-		if (draining or (group.sinks > 0 and group.sources == 0)) and #group.open > 0 then
-			local nearest, across = math.huge, nil
-			for _, opening in ipairs(group.open) do
-				local gap, target = gapTo(group, opening)
-				if gap < nearest then
-					nearest, across = gap, target
-				end
-			end
-			if across and (draining and across.group.sinks or across.group.sources) > 0 then
-				alignStub(across.entry, draining)
-			end
-			-- 目前的方向已經通到某個開口就不動
-			local settled = false
-			for _, opening in ipairs(group.open) do
-				local _, connected = reach(opening.entry, draining and "backward" or "forward")
-				settled = settled or #connected == #group.members
-			end
-			if not settled then
-				local chosen, chosenGap = nil, math.huge
-				for _, opening in ipairs(group.open) do
-					local gap = (gapTo(group, opening))
-					if not chosen or gap < chosenGap then
-						chosen, chosenGap = opening.entry, gap
-					end
-				end
-				local seen, queue, head = { [chosen] = true }, { chosen }, 1
-				while head <= #queue do
-					local current = queue[head]
-					head += 1
-					for _, edge in ipairs(current.edges) do
-						local other = edge.from == current and edge.to or edge.from
-						if not seen[other] then
-							seen[other] = true
-							table.insert(queue, other)
-							if (draining and edge.to or edge.from) ~= current then
-								flip(edge)
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-end
-
 local function without(list, value)
 	local index = table.find(list, value)
 	if index then
@@ -821,18 +652,18 @@ end
 function Flow.fix(scan, routes, selected, reversals)
 	local graph = Flow.scope(Flow.graph(scan, routes), selected)
 	Flow.orient(graph)
-	if #routes == 0 then
-		Flow.orientOpen(graph, scan)
-	end
 	Flow.apply(graph, reversals)
 	return graph
 end
 
 -- ═══════════════════════════════════════════════════════════════
---  5. 配對：把沒接上的出口與入口分成一組一組的管網
+--  5. 配對：相連的管線算一組，找出只有出口或只有入口的斷點
 -- ═══════════════════════════════════════════════════════════════
 
 local Planner = {}
+
+local MAX_GAP = 32          -- 直線缺口最長補多遠
+local MAX_GAP_WORKING = 20  -- 兩邊都已正常運作時，只補比較短的缺口
 
 -- 用途相同（Tip 一樣）的兩個入口只要一個有供料就夠
 local function hasTwin(node, isFed)
@@ -845,195 +676,168 @@ local function hasTwin(node, isFed)
 	return false
 end
 
--- required：真的斷著、需要接的端點；其餘是既有管線上空著的出入面，可以併入
-function Planner.terminals(scan, selected)
-	local sources, sinks = {}, {}
-	local function add(list, node, faces, items, required)
-		if #faces > 0 then
-			table.insert(list, {
-				node = node, model = node.model, faces = faces, items = items, required = required,
-				liquid = node.liquid, large = node.large, type = node.type,
-			})
-		end
+local function rootOf(group)
+	while group.parent do
+		group = group.parent
 	end
-
-	for _, model in pairs(scan.models) do
-		if not selected or selected[model.instance] then
-			local both, linkedIn, linkedOut = { [true] = 0, [false] = 0 }, false, false
-			for _, node in ipairs(model.nodes) do
-				if node.pipe then
-					linkedIn = linkedIn or #node.incoming > 0
-					linkedOut = linkedOut or #node.outgoing > 0
-					if not node.input and not node.output then
-						both[node.large] += 1
-					end
-				end
-			end
-			for _, node in ipairs(model.nodes) do
-				if not node.pipe then
-					continue
-				end
-				if node.output then
-					-- 已有去路的出口不必再接，但旁邊的斷管需要時可以分給它
-					add(sources, node, freeFaces(node), Recipes.itemsOf(node), #node.outgoing == 0)
-				elseif node.input then
-					if #node.incoming == 0 then
-						add(sinks, node, node.faces, Recipes.itemsOf(node), not hasTwin(node, function(other)
-							return #other.incoming > 0
-						end))
-					end
-				elseif model.isPipe then
-					-- 交叉管有兩條獨立通道，無法判斷哪一面屬於哪條，不自動延伸
-					if both[node.large] == 1 then
-						local faces = freeFaces(node)
-						local upstream, downstream = traceItems(node, "incoming"), traceItems(node, "outgoing")
-						if linkedIn then
-							add(sources, node, faces, upstream, not linkedOut)
-						end
-						if linkedOut or (selected and not linkedIn) then
-							add(sinks, node, faces, downstream, not linkedIn)
-						end
-					end
-				elseif selected and #node.incoming == 0 then
-					add(sinks, node, node.faces, nil, true)
-				elseif selected and #node.outgoing == 0 then
-					add(sources, node, node.faces, nil, true)
-				end
-			end
-		end
-	end
-
-	local function byId(a, b)
-		return (tonumber(a.model.id) or 0) < (tonumber(b.model.id) or 0)
-	end
-	table.sort(sources, byId)
-	table.sort(sinks, byId)
-	return sources, sinks
+	return group
 end
 
-local function compatible(source, sink, anyItem)
-	if source.liquid ~= sink.liquid or source.type ~= sink.type or source.model == sink.model then
-		return false
+-- 物品集合：nil 代表不限；false 代表還沒有任何接口
+local function mergeItems(a, b)
+	if a == false then
+		return b
+	elseif b == false then
+		return a
+	elseif a == nil or b == nil then
+		return nil
 	end
-	if source.items and sink.items then
-		local shared = false
-		for name in pairs(source.items) do
-			if sink.items[name] then
-				shared = true
-				break
+	local all = table.clone(a)
+	for name in pairs(b) do
+		all[name] = true
+	end
+	return all
+end
+
+-- 相連的管線與機器接口算同一組。一組同時有出口和入口才算接好；只有其中一種就是斷點
+function Planner.groups(scan, selected)
+	local list, groupOf, channels = {}, {}, {}
+	local function newGroup(node)
+		local group = {
+			id = tonumber(node.model.id) or 0, members = {}, faces = {}, supply = false, demand = false,
+			items = false, needs = false, machines = {}, liquid = node.liquid, type = node.type, large = node.large,
+			picked = selected == nil, version = 0, pieces = {}, links = {}, joined = {}, sources = {},
+		}
+		table.insert(list, group)
+		return group
+	end
+	local function addPort(group, node, asOutput)
+		groupOf[node] = group
+		group.machines[node.model] = true
+		group.picked = group.picked or selected[node.model.instance] == true
+		if asOutput then
+			group.supply, group.items = true, mergeItems(group.items, Recipes.itemsOf(node))
+		else
+			group.demand, group.needs = true, mergeItems(group.needs, Recipes.itemsOf(node))
+		end
+	end
+	local function addFaces(group, node, faces)
+		for _, face in ipairs(faces) do
+			table.insert(group.faces, { face = face, node = node, machine = not node.model.isPipe })
+		end
+	end
+
+	local ordered = {}
+	for _, model in pairs(scan.models) do
+		table.insert(ordered, model)
+		-- 交叉管有兩條獨立通道，無法判斷哪一面屬於哪條，不自動延伸
+		channels[model] = { [true] = 0, [false] = 0 }
+		for _, node in ipairs(model.nodes) do
+			if node.pipe then
+				channels[model][node.large] += 1
 			end
 		end
-		if not shared then
-			return false
+	end
+	table.sort(ordered, function(a, b)
+		return (tonumber(a.id) or 0) < (tonumber(b.id) or 0)
+	end)
+
+	for _, model in ipairs(ordered) do
+		for _, start in ipairs(model.isPipe and model.nodes or {}) do
+			if start.pipe and not groupOf[start] then
+				local group, queue, head = newGroup(start), { start }, 1
+				groupOf[start] = group
+				while head <= #queue do
+					local node = queue[head]
+					head += 1
+					table.insert(group.members, node)
+					group.picked = group.picked or selected[node.model.instance] == true
+					if channels[node.model][node.large] == 1 then
+						addFaces(group, node, freeFaces(node))
+					end
+					for _, side in ipairs({ { node.incoming, true }, { node.outgoing, false } }) do
+						for _, other in ipairs(side[1]) do
+							if not other.model.isPipe then
+								if groupOf[other] ~= group then
+									addPort(group, other, side[2])
+									-- 出口另一面還空著時，可以再分一條出去
+									if side[2] then
+										addFaces(group, other, freeFaces(other))
+									end
+								end
+							elseif not groupOf[other] then
+								groupOf[other] = group
+								table.insert(queue, other)
+							end
+						end
+					end
+				end
+			end
 		end
-	elseif not source.items and not sink.items and not anyItem then
+	end
+
+	for _, model in ipairs(ordered) do
+		for _, node in ipairs(model.isPipe and {} or model.nodes) do
+			local idle = node.pipe and #node.incoming == 0 and #node.outgoing == 0 and #node.faces > 0
+			local wanted = node.output or (node.input and not hasTwin(node, function(other)
+				return #other.incoming > 0
+			end)) or (not node.input and selected ~= nil)
+			if idle and wanted then
+				local group = newGroup(node)
+				table.insert(group.members, node)
+				addPort(group, node, node.output)
+				addFaces(group, node, node.faces)
+			end
+		end
+	end
+	return list, groupOf
+end
+
+local function sharedItem(items, needs, anyItem)
+	if items and needs then
+		for name in pairs(items) do
+			if needs[name] then
+				return true
+			end
+		end
 		return false
 	end
-	-- 接回自己的上游會變成迴圈
-	return not (source.model.isPipe and sink.model.isPipe and flowsInto(sink.model, source.model))
+	return anyItem or items ~= nil or needs ~= nil
+end
+
+local function compatible(a, b, anyItem)
+	if a.liquid ~= b.liquid or a.type ~= b.type then
+		return false
+	end
+	return (not (a.supply and b.demand) or sharedItem(a.items, b.needs, anyItem))
+		and (not (b.supply and a.demand) or sharedItem(b.items, a.needs, anyItem))
+end
+
+local function isBroken(group)
+	return group.supply ~= group.demand
 end
 
 local function gapBetween(a, b)
 	local best = math.huge
-	for _, fa in ipairs(a.faces) do
-		for _, fb in ipairs(b.faces) do
-			best = math.min(best, math.abs(fa.x - fb.x) + math.abs(fa.z - fb.z))
+	for _, fa in ipairs(a) do
+		for _, fb in ipairs(b) do
+			best = math.min(best, math.abs(fa.face.x - fb.face.x) + math.abs(fa.face.z - fb.face.z))
 		end
 	end
 	return best
 end
 
--- 兩段既有管線在同一直線上面對面、中間淨空：這是被拆掉的缺口，優先於其他配對
-local function facesAcrossGap(source, sink, blocked)
-	if not (source.model.isPipe and sink.model.isPipe) then
-		return false
+-- 兩個開口隔著直線缺口相對，或朝著同一格（缺一節彎管）時，回傳補起來需要的長度
+local function facingGap(a, b, width)
+	local dx, dz = b.x - a.x, b.z - a.z
+	local forward = dx * DX[a.dir] + dz * DZ[a.dir]
+	local sideways = math.abs(dx * DZ[a.dir]) + math.abs(dz * DX[a.dir])
+	if b.dir == opposite(a.dir) then
+		return sideways == 0 and forward >= 0 and forward or nil
 	end
-	local half = source.large and 2 or 1
-	for _, a in ipairs(source.faces) do
-		for _, b in ipairs(sink.faces) do
-			local dx, dz = b.x - a.x, b.z - a.z
-			local forward = dx * DX[a.dir] + dz * DZ[a.dir]
-			local sideways = math.abs(dx * DZ[a.dir]) + math.abs(dz * DX[a.dir])
-			if b.dir == opposite(a.dir) and sideways == 0 and forward >= 0 then
-				local clear = true
-				if forward > 0 then
-					local alongX = a.dir % 2 == 0
-					eachCell(a.x + dx / 2, a.z + dz / 2, alongX and forward / 2 or half, alongX and half or forward / 2, function(x, z)
-						clear = clear and not blocked[cellKey(x, z)]
-					end)
-				end
-				if clear then
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-function Planner.match(sources, sinks, anyItem, blocked)
-	local nets, netOf, pairsList = {}, {}, {}
-	for _, source in ipairs(sources) do
-		for _, sink in ipairs(sinks) do
-			if source.required and sink.required and compatible(source, sink, anyItem) then
-				table.insert(pairsList, { source, sink, gapBetween(source, sink), facesAcrossGap(source, sink, blocked) })
-			end
-		end
-	end
-	table.sort(pairsList, function(a, b)
-		if a[4] ~= b[4] then
-			return a[4]
-		end
-		return a[3] < b[3]
-	end)
-	local function newNet(source, sink)
-		local net = { sources = { source }, sinks = { sink } }
-		table.insert(nets, net)
-		netOf[source], netOf[sink] = net, net
-	end
-	-- 先一對一，再讓多出來的出口／入口併入最近而且物品相容的管網
-	for _, pair in ipairs(pairsList) do
-		if not netOf[pair[1]] and not netOf[pair[2]] then
-			newNet(pair[1], pair[2])
-		end
-	end
-
-	local unmatched = {}
-	local function join(list, others, asSource)
-		for _, terminal in ipairs(list) do
-			if terminal.required and not netOf[terminal] then
-				local best, bestGap
-				for _, other in ipairs(others) do
-					local net = netOf[other]
-					local fits = net or not other.required
-					for _, member in ipairs(net and (asSource and net.sinks or net.sources) or { other }) do
-						if asSource then
-							fits = fits and compatible(terminal, member, anyItem)
-						else
-							fits = fits and compatible(member, terminal, anyItem)
-						end
-					end
-					local gap = fits and gapBetween(terminal, other)
-					if gap and (not best or gap < bestGap) then
-						best, bestGap = other, gap
-					end
-				end
-				if not best then
-					table.insert(unmatched, terminal)
-				elseif netOf[best] then
-					table.insert(asSource and netOf[best].sources or netOf[best].sinks, terminal)
-					netOf[terminal] = netOf[best]
-				elseif asSource then
-					newNet(terminal, best)
-				else
-					newNet(best, terminal)
-				end
-			end
-		end
-	end
-	join(sources, sinks, true)
-	join(sinks, sources, false)
-	return nets, unmatched
+	local half = width / 2
+	local sameCell = a.x + DX[a.dir] * half == b.x + DX[b.dir] * half and a.z + DZ[a.dir] * half == b.z + DZ[b.dir] * half
+	return sameCell and a.dir ~= b.dir and width or nil
 end
 
 -- ═══════════════════════════════════════════════════════════════
@@ -1138,7 +942,8 @@ local function heapPop(heap)
 end
 
 -- 狀態是「從某個面往外走」；走到與目標面重合、方向相對時就接上了
-local function findPath(starts, goals, catalog, blocked, avoid)
+-- limit：路程上限，超過就不再往外找
+local function findPath(starts, goals, catalog, blocked, avoid, limit)
 	local goalMap = {}
 	local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
 	local gx1, gx2, gz1, gz2 = math.huge, -math.huge, math.huge, -math.huge
@@ -1185,7 +990,7 @@ local function findPath(starts, goals, catalog, blocked, avoid)
 		local key = faceKey(face.x, face.z, face.dir)
 		if not best[key] then
 			best[key] = 0
-			heapPush(heap, estimate(face.x, face.z), { key = key, x = face.x, z = face.z, dir = face.dir, cost = 0, start = start })
+			heapPush(heap, estimate(face.x, face.z), { key = key, x = face.x, z = face.z, dir = face.dir, cost = 0, length = 0, start = start })
 		end
 	end
 
@@ -1204,6 +1009,10 @@ local function findPath(starts, goals, catalog, blocked, avoid)
 			end
 			local dir = state.dir
 			local function step(length, outDir)
+				local walked = state.length + length
+				if walked + math.max(gx1 - state.x, 0, state.x - gx2) + math.max(gz1 - state.z, 0, state.z - gz2) - length > limit then
+					return
+				end
 				local cx, cz = state.x + DX[dir] * length / 2, state.z + DZ[dir] * length / 2
 				local alongX = dir % 2 == 0
 				local sx, sz = alongX and length or width, alongX and width or length
@@ -1217,7 +1026,7 @@ local function findPath(starts, goals, catalog, blocked, avoid)
 				if not closed[key] and (not best[key] or cost < best[key]) then
 					best[key] = cost
 					heapPush(heap, cost + estimate(x, z), {
-						key = key, x = x, z = z, dir = outDir, cost = cost, from = state,
+						key = key, x = x, z = z, dir = outDir, cost = cost, length = walked, from = state,
 						piece = { x = cx, z = cz, sx = sx, sz = sz, out = outDir, faces = { [opposite(dir)] = true, [outDir] = true } },
 					})
 				end
@@ -1248,164 +1057,270 @@ local function openFaces(piece)
 	return list
 end
 
--- 主管先由最遠的出口鋪到入口，其他出口併入主管，剩下的入口從匯流後的管段分出去
-function Planner.route(net, catalog, blocked, avoid)
-	local pieces, links = {}, {}
-	local usedFaces, joined = {}, {}
-	local mainSink = net.sinks[1]
-	local function terminalFaces(terminal)
-		local list = {}
-		for _, face in ipairs(terminal.faces) do
-			if not usedFaces[faceKey(face.x, face.z, face.dir)] then
-				table.insert(list, { face = face, terminal = terminal })
-			end
-		end
-		return list
+local function pathLength(path)
+	local total = 0
+	for _, piece in ipairs(path) do
+		total += math.max(piece.sx, piece.sz)
 	end
-	local function append(list, more)
-		for _, value in ipairs(more) do
-			table.insert(list, value)
-		end
-		return list
-	end
-	-- 已經接進這組管網的既有管線，剩下的空面也能當匯入點或分流點
-	local function joinedPipeFaces(terminals)
-		local list = {}
-		for _, terminal in ipairs(terminals) do
-			if joined[terminal] and terminal.model.isPipe then
-				append(list, terminalFaces(terminal))
-			end
-		end
-		return list
-	end
-	local function commit(path, start, goal, flow)
-		local first = start.piece or start.terminal
-		local previous = first
-		for _, ref in ipairs({ start, goal }) do
-			if ref.piece then
-				ref.piece.faces[ref.face.dir] = true
-			else
-				usedFaces[faceKey(ref.face.x, ref.face.z, ref.face.dir)] = true
-				joined[ref.terminal] = true
-			end
-		end
-		for _, piece in ipairs(path) do
-			piece.flow = flow
-			eachCell(piece.x, piece.z, piece.sx / 2, piece.sz / 2, function(x, z)
-				blocked[cellKey(x, z)] = true
-			end)
-			table.insert(pieces, piece)
-			table.insert(links, { from = previous, to = piece })
-			previous.next = previous.next or piece
-			previous = piece
-		end
-		local target = goal.piece or goal.terminal
-		table.insert(links, { from = previous, to = target })
-		previous.next = previous.next or target
-		return target
-	end
-
-	local function addSource(source)
-		local goals = {}
-		if joined[mainSink] then
-			append(goals, joinedPipeFaces(net.sources))
-			append(goals, mainSink.model.isPipe and terminalFaces(mainSink) or {})
-		else
-			goals = terminalFaces(mainSink)
-		end
-		for _, piece in ipairs(pieces) do
-			append(goals, openFaces(piece))
-		end
-		local path, start, goal = findPath(terminalFaces(source), goals, catalog, blocked, avoid)
-		if not path then
-			return false
-		end
-		local target = commit(path, start, goal, 1)
-		while target do
-			if target.sx then
-				target.flow += 1
-			end
-			target = target.next
-		end
-		return true
-	end
-
-	local function addSink(sink)
-		local most = 0
-		for _, piece in ipairs(pieces) do
-			most = math.max(most, piece.flow)
-		end
-		local merged = joinedPipeFaces(net.sinks)
-		if #net.sources == 1 then
-			append(merged, terminalFaces(net.sources[1]))
-		end
-		local any = append(joinedPipeFaces(net.sources), merged)
-		for _, piece in ipairs(pieces) do
-			local faces = openFaces(piece)
-			append(any, faces)
-			if piece.flow == most then
-				append(merged, faces)
-			end
-		end
-		local goals = terminalFaces(sink)
-		local path, start, goal = findPath(merged, goals, catalog, blocked, avoid)
-		if not path then
-			path, start, goal = findPath(any, goals, catalog, blocked, avoid)
-		end
-		if not path then
-			return false
-		end
-		commit(path, start, goal, start.piece and start.piece.flow or 1)
-		return true
-	end
-
-	for _, list in ipairs({ net.sources, net.sinks }) do
-		for _, terminal in ipairs(list) do
-			terminal.next = nil
-		end
-	end
-	table.sort(net.sources, function(a, b)
-		return gapBetween(a, mainSink) > gapBetween(b, mainSink)
-	end)
-	for _, source in ipairs(net.sources) do
-		addSource(source)
-	end
-	for index = 2, #net.sinks do
-		addSink(net.sinks[index])
-	end
-	return { net = net, pieces = pieces, links = links, joined = joined, catalog = catalog, addSource = addSource, addSink = addSink }
+	return total
 end
 
--- 原本的管網走不通時，改併入其他物品相容、而且已經鋪好的管網
-local function rescue(terminal, asSource, routes, anyItem)
-	local candidates = {}
-	for _, route in ipairs(routes) do
-		if #route.links > 0 and not route.joined[terminal] then
-			local fits, gap = true, math.huge
-			for _, member in ipairs(asSource and route.net.sinks or route.net.sources) do
-				if asSource then
-					fits = fits and compatible(terminal, member, anyItem)
-				else
-					fits = fits and compatible(member, terminal, anyItem)
+-- 把兩組合成一組，path 是從 start 鋪到 goal 的管件
+local function mergeGroups(a, b, path, start, goal, blocked)
+	local function refOf(entry)
+		return entry.piece or { node = entry.node, model = entry.node.model }
+	end
+	local first, last = refOf(start), refOf(goal)
+	for _, list in ipairs({ "members", "pieces", "links", "sources" }) do
+		for _, value in ipairs(b[list]) do
+			table.insert(a[list], value)
+		end
+	end
+	for _, map in ipairs({ "joined", "machines" }) do
+		for key, value in pairs(b[map]) do
+			a[map][key] = value
+		end
+	end
+	for _, ref in ipairs({ first, last }) do
+		if ref.node then
+			a.joined[ref] = true
+		end
+	end
+	if first.node then
+		table.insert(a.sources, first)
+	end
+
+	local function link(from, to)
+		-- 機器的出口只能流出、入口只能流入
+		local reversed = (to.node and to.node.output) or (from.node and from.node.input)
+		table.insert(a.links, reversed and { from = to, to = from } or { from = from, to = to })
+	end
+	local previous = first
+	for _, piece in ipairs(path) do
+		eachCell(piece.x, piece.z, piece.sx / 2, piece.sz / 2, function(x, z)
+			blocked[cellKey(x, z)] = true
+		end)
+		table.insert(a.pieces, piece)
+		link(previous, piece)
+		previous = piece
+	end
+	link(previous, last)
+	for _, entry in ipairs({ start, goal }) do
+		if entry.piece then
+			entry.piece.faces[entry.face.dir] = true
+		end
+	end
+
+	-- 剩下的開口：扣掉剛用掉的；機器入口接上一條就滿了
+	local faces = {}
+	for _, list in ipairs({ a.faces, b.faces }) do
+		for _, entry in ipairs(list) do
+			local used = entry == start or entry == goal
+			for _, ref in ipairs({ start, goal }) do
+				used = used or (entry.machine and entry.node == ref.node and entry.node.input)
+			end
+			if not used and not entry.piece then
+				table.insert(faces, entry)
+			end
+		end
+	end
+	for _, piece in ipairs(a.pieces) do
+		for _, entry in ipairs(openFaces(piece)) do
+			table.insert(faces, entry)
+		end
+	end
+	a.faces = faces
+	if b.supply then
+		a.items, a.supply = mergeItems(a.items, b.items), true
+	end
+	if b.demand then
+		a.needs, a.demand = mergeItems(a.needs, b.needs), true
+	end
+	a.version += 1
+	b.parent = a
+end
+
+local function pipeFaces(group)
+	local list = {}
+	for _, entry in ipairs(group.faces) do
+		if not entry.machine then
+			table.insert(list, entry)
+		end
+	end
+	return list
+end
+
+-- 第一步：補回既有管線之間的缺口，讓被拆斷的主幹照原路接回
+function Planner.closeGaps(groups, catalogOf, blocked, anyItem)
+	local gaps, partners = {}, {}
+	for i, a in ipairs(groups) do
+		for j = i + 1, #groups do
+			local b = groups[j]
+			if a.picked and b.picked and compatible(a, b, anyItem) then
+				local best
+				for _, fa in ipairs(pipeFaces(a)) do
+					for _, fb in ipairs(pipeFaces(b)) do
+						local gap = facingGap(fa.face, fb.face, catalogOf(a).width)
+						local working = a.supply and a.demand and b.supply and b.demand
+						local fits = gap and gap <= (working and MAX_GAP_WORKING or MAX_GAP) and (gap > 0 or not working)
+						if fits and (not best or gap < best.gap) then
+							local path = findPath({ fa }, { fb }, catalogOf(a), blocked, {}, gap)
+							if path and pathLength(path) <= gap then
+								best = { a = a, b = b, fa = fa, fb = fb, gap = gap }
+							end
+						end
+					end
 				end
-				gap = math.min(gap, gapBetween(terminal, member))
-			end
-			if fits then
-				table.insert(candidates, { route = route, gap = gap })
+				if best then
+					table.insert(gaps, best)
+					partners[a], partners[b] = (partners[a] or 0) + 1, (partners[b] or 0) + 1
+				end
 			end
 		end
 	end
-	table.sort(candidates, function(a, b)
-		return a.gap < b.gap
+	table.sort(gaps, function(x, y)
+		return x.gap < y.gap
 	end)
-	for _, candidate in ipairs(candidates) do
-		local route = candidate.route
-		if (asSource and route.addSource or route.addSink)(terminal) then
-			table.insert(asSource and route.net.sources or route.net.sinks, terminal)
-			return true
+	-- 已經有出無入（或有入無出）的那一節決定預設流向，最後流向檢測會再核對整組
+	local function leans(entry)
+		local incoming, outgoing = #entry.node.incoming, #entry.node.outgoing
+		return (incoming > 0 and outgoing == 0) and 1 or (outgoing > 0 and incoming == 0) and -1 or 0
+	end
+	for _, gap in ipairs(gaps) do
+		local a, b = rootOf(gap.a), rootOf(gap.b)
+		-- 兩頭都沒有機器的殘段，只有一邊能接時接了也沒用
+		local useful = (gap.a.supply or gap.a.demand or partners[gap.a] > 1) and (gap.b.supply or gap.b.demand or partners[gap.b] > 1)
+		if a ~= b and useful and compatible(a, b, anyItem) then
+			local fa, fb = gap.fa, gap.fb
+			local lean = (gap.a.supply and 1 or 0) - (gap.a.demand and 1 or 0) - (gap.b.supply and 1 or 0) + (gap.b.demand and 1 or 0)
+			if lean == 0 then
+				lean = leans(fa) - leans(fb)
+			end
+			if lean < 0 then
+				a, b, fa, fb = b, a, fb, fa
+			end
+			-- 缺一節三通時，前一個缺口已經把那格鋪好了，改接到新管的側面
+			local goals = { fb }
+			local starts = { fa }
+			for _, entry in ipairs(a.faces) do
+				if entry.piece then
+					table.insert(starts, entry)
+				end
+			end
+			for _, entry in ipairs(b.faces) do
+				if entry.piece then
+					table.insert(goals, entry)
+				end
+			end
+			local path, start, goal = findPath(starts, goals, catalogOf(a), blocked, {}, gap.gap)
+			if path and start and goal then
+				mergeGroups(a, b, path, start, goal, blocked)
+			end
 		end
 	end
-	return false
+end
+
+-- 第二步：每次只接實際路程最短的一對；接好的管網馬上能讓下一個斷點併入
+function Planner.connectBroken(groups, catalogOf, blocked, anyItem)
+	local cache, hopeless, lonely = {}, {}, {}
+	local function bestFor(roots)
+		local pairsList = {}
+		for _, a in ipairs(roots) do
+			if isBroken(a) then
+				local any = false
+				for _, b in ipairs(roots) do
+					local complement = a.supply and b.demand or a.demand and b.supply
+					local sameMachine = false
+					for machine in pairs(isBroken(b) and a.machines or {}) do
+						sameMachine = sameMachine or b.machines[machine] == true
+					end
+					-- 兩邊都是斷點的配對只需要算一次，由出口那側出發
+					if a ~= b and complement and not sameMachine and not (a.demand and isBroken(b)) and compatible(a, b, anyItem) then
+						any = true
+						local from, to = a.supply and a or b, a.supply and b or a
+						local starts, goals = from.faces, (isBroken(a) and isBroken(b)) and to.faces or a.supply and pipeFaces(to) or to.faces
+						local known = cache[from] and cache[from][to]
+						if known and known.from == from.version and known.to == to.version then
+							-- 障礙只會變多，之前量到的長度就是下限
+							if known.length then
+								table.insert(pairsList, { from, to, starts, goals, known.gap, known.length })
+							end
+						elseif #starts > 0 and #goals > 0 then
+							local gap = gapBetween(starts, goals)
+							table.insert(pairsList, { from, to, starts, goals, gap, gap })
+						end
+					elseif a ~= b and complement and a.demand and isBroken(b) and not sameMachine and compatible(a, b, anyItem) then
+						any = true
+					end
+				end
+				lonely[a] = not any
+			end
+		end
+		-- 併入已經接好的管網要付代價，讓還沒有對象的出口與入口優先互相配對
+		for _, pair in ipairs(pairsList) do
+			pair[7] = (isBroken(pair[1]) and isBroken(pair[2])) and 0 or 1
+			pair[8] = pair[7] == 0 and pair[6] or pair[6] * 2 + 6
+		end
+		table.sort(pairsList, function(x, y)
+			if x[8] ~= y[8] then
+				return x[8] < y[8]
+			end
+			return x[1].id < y[1].id
+		end)
+		local best
+		for _, pair in ipairs(pairsList) do
+			if best and pair[8] >= best.cost then
+				break
+			end
+			local from, to = pair[1], pair[2]
+			local avoid = {}
+			for _, other in ipairs(roots) do
+				if other ~= from and other ~= to and isBroken(other) then
+					for _, entry in ipairs(other.faces) do
+						if entry.machine then
+							avoid[cellKey(entry.face.x + DX[entry.face.dir], entry.face.z + DZ[entry.face.dir])] = true
+						end
+					end
+				end
+			end
+			-- 繞太遠的路寧可標出來，不要鋪滿整個廠區
+			local limit = pair[5] * 2 + 40
+			local path, start, goal = findPath(pair[3], pair[4], catalogOf(from), blocked, avoid, limit)
+			local length = path and pathLength(path) or nil
+			cache[from] = cache[from] or {}
+			cache[from][to] = { from = from.version, to = to.version, length = length, gap = pair[5] }
+			if path and length then
+				local cost = pair[7] == 0 and length or length * 2 + 6
+				if not best or cost < best.cost then
+					best = { from = from, to = to, path = path, start = start, goal = goal, cost = cost }
+				end
+			end
+		end
+		return best
+	end
+	while true do
+		local roots = {}
+		for _, group in ipairs(groups) do
+			if not group.parent and group.picked then
+				table.insert(roots, group)
+			end
+		end
+		local best = bestFor(roots)
+		if not best then
+			for _, group in ipairs(roots) do
+				if isBroken(group) and #group.faces > 0 then
+					table.insert(lonely[group] and hopeless or cache, group)
+				end
+			end
+			break
+		end
+		mergeGroups(best.from, best.to, best.path, best.start, best.goal, blocked)
+	end
+	local failed = {}
+	for _, group in ipairs(cache) do
+		table.insert(failed, group)
+	end
+	return failed, hopeless
 end
 
 -- 直管的正面要和流向一致。大型管的正面規則沒有現場資料可以驗證，不自動拆
@@ -1436,16 +1351,46 @@ local function isLocked(name)
 	return template ~= nil and template:GetAttribute("ResearchLocked") == true
 end
 
-function Planner.build(selected, tier)
-	local scan = World.scan()
-	-- 先把既有管線的流向修正到掃描結果上，斷點才會被判成正確的出口或入口
-	local reversals = {}
-	Flow.fix(scan, {}, selected, reversals)
-	local sources, sinks = Planner.terminals(scan, selected)
-	local allSources, allSinks = sources, sinks
-	if selected then
-		allSources, allSinks = Planner.terminals(scan, nil)
+-- 選取範圍內等級不同的管原地換成 tier；兩個等級的四種管件尺寸與接口相同，位置和角度都不用變
+function Planner.retier(plan, scan, selected, tier)
+	local byNode = {}
+	for _, item in ipairs(plan.replacements) do
+		byNode[item.node] = item
 	end
+	for instance in pairs(selected) do
+		local model = scan.byInstance[instance]
+		local node = model and model.isPipe and #model.nodes == 1 and model.nodes[1]
+		if node and not node.large then
+			local family = FAMILIES[node.liquid and "fluid" or "item"]
+			local index = table.find(family[3 - tier], model.name)
+			local template = index and Buildings.Pipes:FindFirstChild(family[tier][index])
+			if template and isLocked(template.Name) then
+				plan.lockedTier += 1
+			elseif template then
+				local item = byNode[node]
+				if not item then
+					item = { node = node, cframe = instance:GetPivot() }
+					table.insert(plan.replacements, item)
+				end
+				item.fallback, item.template, item.retier = Buildings.Pipes:FindFirstChild(model.name), template, true
+				plan.retiered += 1
+			elseif not table.find(family[tier], model.name) then
+				plan.unusual += 1
+			end
+		end
+	end
+	-- 由近到遠依序更換，中途停止時不會東缺一節西缺一節
+	table.sort(plan.replacements, function(a, b)
+		local p, q = a.node.position, b.node.position
+		if math.round(p.X) ~= math.round(q.X) then
+			return p.X < q.X
+		end
+		return p.Z < q.Z
+	end)
+end
+
+function Planner.build(selected, tier, retier)
+	local scan = World.scan()
 	local limits = workspace:FindFirstChild("Limits")
 	if limits and limits:IsA("BasePart") then
 		local cf, half = limits.CFrame, limits.Size / 2
@@ -1457,77 +1402,67 @@ function Planner.build(selected, tier)
 		})
 	end
 
+	local plan = { routes = {}, unmatched = {}, failed = {}, reversals = {}, pieceCount = 0, linkCount = 0, price = 0, locked = {},
+		retiered = 0, lockedTier = 0, unusual = 0 }
 	local anyItem = selected ~= nil
-	local nets, unmatched = Planner.match(sources, sinks, anyItem, scan.blocked)
-	local plan = { routes = {}, unmatched = unmatched, failed = {}, reversals = reversals, pieceCount = 0, linkCount = 0, price = 0, locked = {} }
-	local catalogs, routes = {}, {}
-	for _, net in ipairs(nets) do
-		local first = net.sources[1]
-		local names = first.large and FAMILIES.large or FAMILIES[first.liquid and "fluid" or "item"][tier]
-		if not first.large and tier > 1 and isLocked(names[1]) then
-			names = FAMILIES[first.liquid and "fluid" or "item"][1]
-			plan.downgraded = first.liquid and "流體" or "物品"
+	local groups, groupOf = Planner.groups(scan, selected)
+	local catalogs = {}
+	local function catalogOf(group)
+		local kind = group.liquid and "fluid" or "item"
+		local names = group.large and FAMILIES.large or FAMILIES[kind][tier]
+		if not group.large and tier > 1 and isLocked(names[1]) then
+			names = FAMILIES[kind][1]
+			plan.downgraded = group.liquid and "流體" or "物品"
 		end
 		catalogs[names] = catalogs[names] or Planner.catalog(names)
-		local catalog = catalogs[names]
+		return catalogs[names]
+	end
+	Planner.closeGaps(groups, catalogOf, scan.blocked, anyItem)
+	local failed, hopeless = Planner.connectBroken(groups, catalogOf, scan.blocked, anyItem)
 
-		local own, avoid = {}, {}
-		for _, list in ipairs({ net.sources, net.sinks }) do
-			for _, terminal in ipairs(list) do
-				own[terminal.node] = true
-			end
-		end
-		for _, list in ipairs({ allSources, allSinks }) do
-			for _, terminal in ipairs(list) do
-				if terminal.required and not own[terminal.node] then
-					for _, face in ipairs(terminal.faces) do
-						avoid[cellKey(face.x + DX[face.dir], face.z + DZ[face.dir])] = true
-					end
+	for _, side in ipairs({ { failed, plan.failed }, { hopeless, plan.unmatched } }) do
+		for _, group in ipairs(side[1]) do
+			local node = group.members[1]
+			for _, entry in ipairs(group.faces) do
+				if entry.node and #entry.node.incoming + #entry.node.outgoing <= 1 then
+					node = entry.node
+					break
 				end
 			end
-		end
-
-		table.insert(routes, Planner.route(net, catalog, scan.blocked, avoid))
-	end
-
-	-- 逐一核對每個斷點是否真的接進某組管網；沒接到的先嘗試併入別組，再不行就列出來
-	local settled, fed = {}, {}
-	for _, route in ipairs(routes) do
-		for terminal in pairs(route.joined) do
-			fed[terminal.node] = true
-		end
-	end
-	local function spare(terminal)
-		return terminal.node.input and hasTwin(terminal.node, function(other)
-			return fed[other]
-		end)
-	end
-	for index = #unmatched, 1, -1 do
-		settled[unmatched[index]] = true
-		if spare(unmatched[index]) then
-			table.remove(unmatched, index)
-		end
-	end
-	for _, side in ipairs({ { sources, true }, { sinks, false } }) do
-		for _, terminal in ipairs(side[1]) do
-			for _, route in ipairs(routes) do
-				settled[terminal] = settled[terminal] or route.joined[terminal]
-			end
-			if terminal.required and not settled[terminal] and not spare(terminal) and not rescue(terminal, side[2], routes, anyItem) then
-				table.insert(plan.failed, terminal)
+			-- 同用途的另一個入口有供料就不算問題
+			local spare = node.input and hasTwin(node, function(other)
+				return groupOf[other] ~= nil and rootOf(groupOf[other]).supply
+			end)
+			if not spare then
+				table.insert(side[2], { node = node, model = node.model })
 			end
 		end
 	end
 
-	-- 連同規劃中的管再檢查一次，補上缺口後才看得出方向的管段也會修正
-	local graph = Flow.fix(scan, routes, selected, reversals)
+	local routes = {}
+	for _, group in ipairs(groups) do
+		if not group.parent and #group.links > 0 then
+			table.insert(routes, {
+				net = { sources = group.sources }, liquid = group.liquid, pieces = group.pieces, links = group.links,
+				joined = group.joined, catalog = catalogOf(group),
+			})
+		end
+	end
+
+	-- 整組接好後再檢查流向，新管和既有管一起判斷
+	local graph = Flow.fix(scan, routes, selected, plan.reversals)
 	plan.flow = Flow.inspect(graph)
 	plan.replacements = {}
 	for _, replacement in ipairs(wrongFacing(graph)) do
 		if replacement.template and not isLocked(replacement.template.Name) then
 			table.insert(plan.replacements, replacement)
-			plan.price += tonumber(replacement.template:GetAttribute("Price")) or 0
 		end
+	end
+	if retier and selected then
+		Planner.retier(plan, scan, selected, tier)
+	end
+	for _, item in ipairs(plan.replacements) do
+		plan.price += tonumber(item.template:GetAttribute("Price")) or 0
 	end
 	for _, route in ipairs(routes) do
 		for _, piece in ipairs(route.pieces) do
@@ -1751,7 +1686,7 @@ end
 --  8. 執行：放置管件、接管、接電（這一節才會送遠程）
 -- ═══════════════════════════════════════════════════════════════
 
-local App = { alive = true, busy = false, cancel = false, tier = 1, skipPowered = true, placed = {}, connections = {} }
+local App = { alive = true, busy = false, cancel = false, tier = 1, retier = false, skipPowered = true, placed = {}, connections = {} }
 local Executor = {}
 
 local function hasArrow(from, to)
@@ -1856,7 +1791,7 @@ local function dropStrayLinks(planned, placed, problems)
 	end
 end
 
--- 一次只處理一節：刪除 → 以正確方向重放 → 接回前後。失敗就停手，最多留下一個缺口
+-- 一次只處理一節：刪除 → 放上新管（轉正方向或換等級）→ 接回前後。失敗就停手，最多留下一個缺口
 function Executor.replace(plan, report)
 	local done, problems = 0, {}
 	local function swap(node, part)
@@ -1868,7 +1803,7 @@ function Executor.replace(plan, report)
 		end
 		return old, new
 	end
-	local swapped = {}
+	local swapped, planned, fresh = {}, {}, {}
 	for _, item in ipairs(plan.replacements) do
 		if App.cancel then
 			break
@@ -1886,16 +1821,26 @@ function Executor.replace(plan, report)
 			task.wait(0.5)
 			part = placePiece(item)
 		end
+		if not part and item.fallback then
+			-- 新等級放不下（多半是錢不夠）就放回原本的管，接好後停手
+			part = placePiece({ template = item.fallback, cframe = item.cframe })
+			if part then
+				table.insert(problems, string.format("(%d, %d) 換不成新等級，已放回原本的管；請確認錢夠不夠", node.model.main.x, node.model.main.z))
+			end
+		end
 		if not part then
 			table.insert(problems, string.format("(%d, %d) 刪除後放不回去", node.model.main.x, node.model.main.z))
 			break
 		end
 		local _, new = swap(node, part)
 		swapped[old] = new
+		table.insert(fresh, new)
 		for _, link in ipairs({ { node.incoming, true }, { node.outgoing, false } }) do
 			for _, other in ipairs(link[1]) do
 				task.wait(ACTION_DELAY)
 				local from, to = link[2] and other.part or part, link[2] and part or other.part
+				planned[from] = planned[from] or {}
+				planned[from][to] = true
 				local ok, reason = connect(PlacementSystem.PipeBind, from, to)
 				if not ok then
 					table.insert(problems, string.format("%s → %s %s", from.Parent.Name, to.Parent.Name, reason))
@@ -1906,8 +1851,11 @@ function Executor.replace(plan, report)
 			break
 		end
 		done += 1
-		report(string.format("重放直管：%d / %d", done, #plan.replacements), done, #plan.replacements)
+		report(string.format("更換管件：%d / %d", done, #plan.replacements), done, #plan.replacements)
 		task.wait(ACTION_DELAY)
+	end
+	if #fresh > 0 then
+		dropStrayLinks(planned, fresh, problems)
 	end
 	return done, problems, swapped
 end
@@ -2069,7 +2017,7 @@ end
 
 local function showProblems(plan)
 	for _, terminal in ipairs(plan.failed) do
-		markProblem(terminal, "沒有路可走")
+		markProblem(terminal, "沒有合理的路")
 	end
 	for _, terminal in ipairs(plan.unmatched) do
 		markProblem(terminal, "找不到對象")
@@ -2098,12 +2046,12 @@ end
 local function showPipeGhosts(plan)
 	newGhosts()
 	for _, route in ipairs(plan.routes) do
-		local color = route.net.sources[1].liquid and COLORS.fluid or COLORS.item
+		local color = route.liquid and COLORS.fluid or COLORS.item
 		for _, piece in ipairs(route.pieces) do
 			ghostBlock(CFrame.new(piece.x, 3, piece.z), Vector3.new(piece.sx - 0.6, 0.8, piece.sz - 0.6), color)
 		end
 		for terminal in pairs(route.joined) do
-			local isSource = table.find(route.net.sources, terminal) ~= nil
+			local isSource = table.find(route.net.sources, terminal) ~= nil or terminal.node.output
 			ghostBlock(CFrame.new(terminal.node.position + Vector3.new(0, 1.5, 0)), Vector3.one, isSource and COLORS.source or COLORS.target)
 		end
 	end
@@ -2112,8 +2060,10 @@ local function showPipeGhosts(plan)
 	end
 	for _, item in ipairs(plan.replacements) do
 		local main = item.node.model.main
-		ghostBlock(CFrame.new(main.x, 3.6, main.z), Vector3.new(main.hx * 2 - 0.4, 0.3, main.hz * 2 - 0.4), COLORS.reverse)
-		flowArrow(item.node.position - item.flow, item.node.position + item.flow)
+		ghostBlock(CFrame.new(main.x, 3.6, main.z), Vector3.new(main.hx * 2 - 0.4, 0.3, main.hz * 2 - 0.4), item.retier and COLORS.pipe or COLORS.reverse)
+		if item.flow then
+			flowArrow(item.node.position - item.flow, item.node.position + item.flow)
+		end
 	end
 	showProblems(plan)
 end
@@ -2617,6 +2567,11 @@ function App.refresh()
 		object.BackgroundColor3 = App.tier == tier and COLORS.active or COLORS.row
 		setEnabled(object, not App.busy)
 	end
+	widgets.retier.Text = not App.retier and "既有管線：保留原等級"
+		or counts.pipe == 0 and "既有管線：換等級（請先選取範圍）"
+		or string.format("既有管線：選取的換成 %d 級", App.tier)
+	widgets.retier.BackgroundColor3 = App.retier and COLORS.active or COLORS.row
+	setEnabled(widgets.retier, not App.busy)
 	setEnabled(widgets.pipePreview, not App.busy)
 	setEnabled(widgets.pipeStart, not App.busy)
 	widgets.undo.Text = undoArmed and string.format("再按一次，拆除 %d 節", #App.placed) or "拆除上次鋪的管"
@@ -2676,8 +2631,17 @@ local function describePlan(plan)
 	if #plan.reversals > 0 then
 		table.insert(lines, string.format("流向錯誤 %d 條，會反轉成紫色箭頭方向", #plan.reversals))
 	end
-	if #plan.replacements > 0 then
-		table.insert(lines, string.format("管身朝錯方向 %d 節，會刪除後重放", #plan.replacements))
+	if plan.retiered > 0 then
+		table.insert(lines, string.format("換成 %d 級 %d 節（藍色），逐節刪除重放", App.tier, plan.retiered))
+	end
+	if #plan.replacements > plan.retiered then
+		table.insert(lines, string.format("管身朝錯方向 %d 節，會刪除後重放", #plan.replacements - plan.retiered))
+	end
+	if plan.lockedTier > 0 then
+		table.insert(lines, string.format("%d 級還沒解鎖，%d 節不更換", App.tier, plan.lockedTier))
+	end
+	if plan.unusual > 0 then
+		table.insert(lines, string.format("%d 節加長或特殊管沒有對應的等級，保留不動", plan.unusual))
 	end
 	if #plan.routes > 0 then
 		table.insert(lines, string.format("新放 %d 節管、接 %d 條", plan.pieceCount, plan.linkCount))
@@ -2704,7 +2668,7 @@ end
 
 local function makePlan()
 	local set = Selection.sets.pipe
-	return Planner.build(setCount(set) > 0 and set or nil, App.tier)
+	return Planner.build(setCount(set) > 0 and set or nil, App.tier, App.retier)
 end
 
 local function planColor(plan)
@@ -2742,7 +2706,7 @@ local function startPipes()
 		if #problems == 0 and not App.cancel then
 			linkedCount, placedCount, problems = Executor.pipes(plan, report)
 		end
-		local text = string.format("%s：重放 %d 節，反轉 %d 條，新放 %d 節，接上 %d / %d 條",
+		local text = string.format("%s：更換 %d 節，反轉 %d 條，新放 %d 節，接上 %d / %d 條",
 			App.cancel and "已停止" or #problems > 0 and "中途有問題" or "完成", replaced, reversed, placedCount, linkedCount, plan.linkCount)
 		Selection.refresh()
 		clearGhosts()
@@ -2895,6 +2859,11 @@ local function buildPipePage()
 			App.refresh()
 		end)
 	end
+	widgets.retier = button(row(page), "", 1, COLORS.row, function()
+		App.retier = not App.retier
+		clearGhosts()
+		App.refresh()
+	end)
 	widgets.pipeCaption = caption(page, "")
 	pickRow(page, "pipe")
 	caption(page, "3. 檢查後開始")
@@ -2992,7 +2961,7 @@ local function buildUI()
 	-- 小螢幕縮小面板，並讓標題列永遠留在畫面內
 	local function fit(position)
 		local screen = workspace.CurrentCamera.ViewportSize
-		scale.Scale = math.clamp((screen.Y - 100) / 540, 0.65, 1)
+		scale.Scale = math.clamp((screen.Y - 100) / 580, 0.65, 1)
 		if position then
 			panel.Position = UDim2.fromOffset(
 				math.clamp(position.X, 0, math.max(0, screen.X - WIDTH * scale.Scale)),

@@ -3085,35 +3085,36 @@ function Live.describe(db, live, id, opts)
 	return card
 end
 
--- 依目前規劃產線的規則檢查場上已放置的機器與管線，回傳需要 3D 發光標記的清單與摘要
-function Live.audit(db, live, result)
-	local targetMachines, plannedCounts = {}, {}
+-- 依左側選定的流程圖檢查場上對應的連通產線（支援多份複製產線獨立檢測，無 30 台截斷上限）
+function Live.audit(db, live, result, plan)
+	local targetMachines, targetRecipes, plannedCounts = {}, {}, {}
 	for _, node in ipairs(result and result.nodes or {}) do
 		local name = node.recipe and node.recipe.machine and node.recipe.machine.name
 		if name then
 			targetMachines[name] = true
 			plannedCounts[name] = (plannedCounts[name] or 0) + (node.whole or 0)
 		end
-	end
-
-	-- 確認場上有沒有放任何屬於目前規劃產線的機器；沒有的話就改為檢查全場
-	local scope = {}
-	local hasPlanned = false
-	for id, model in pairs(live.snap.models) do
-		if targetMachines[model.name] then
-			hasPlanned = true
-			scope[id] = true
-		end
-	end
-	if not hasPlanned then
-		for id, model in pairs(live.snap.models) do
-			if db.machines[model.name] and (not model.transport or model.category == "Tanks") then
-				scope[id] = true
-			end
+		if node.recipe and node.recipe.id then
+			targetRecipes[node.recipe.id] = true
 		end
 	end
 
-	-- 沿無向管線把與範圍內機器相連的所有管線（含死胡同與箭頭相撞點）一併納入檢查
+	local baseMachine = nil
+	if plan and plan.base then
+		if plan.base.kind == "machine" and db.byId[plan.base.recipe] then
+			baseMachine = db.byId[plan.base.recipe].machine.name
+		end
+	end
+
+	local function idLess(a, b)
+		local na, nb = tonumber(a), tonumber(b)
+		if na and nb and na ~= nb then
+			return na < nb
+		end
+		return tostring(a) < tostring(b)
+	end
+
+	-- 建立無向管線鄰接表，將場上建物分成獨立的連通產線元件
 	local adj = {}
 	for _, link in ipairs(live.snap.links) do
 		local a, b = link[1], link[3]
@@ -3134,37 +3135,93 @@ function Live.audit(db, live, result)
 			end
 		end
 	end
-	local queue = {}
-	for id in pairs(scope) do
-		table.insert(queue, id)
-	end
-	local head = 1
-	while head <= #queue do
-		local cur = queue[head]
-		head = head + 1
-		for _, nxt in ipairs(adj[cur] or {}) do
-			local model = live.snap.models[nxt]
-			if model and not scope[nxt] and (model.transport or not hasPlanned) then
-				scope[nxt] = true
-				if model.transport then
-					table.insert(queue, nxt)
+
+	local allIds = U.sortedKeys(live.snap.models)
+	table.sort(allIds, idLess)
+
+	local visited = {}
+	local scope = {}
+	local matchedGroupCount = 0
+
+	for _, startId in ipairs(allIds) do
+		if not visited[startId] then
+			local comp = {}
+			local queue = { startId }
+			visited[startId] = true
+			local head = 1
+			while head <= #queue do
+				local cur = queue[head]
+				head = head + 1
+				table.insert(comp, cur)
+				for _, nxt in ipairs(adj[cur] or {}) do
+					if live.snap.models[nxt] and not visited[nxt] then
+						visited[nxt] = true
+						table.insert(queue, nxt)
+					end
+				end
+			end
+
+			-- 判斷這個連通元件是否屬於目前選擇的流程圖
+			local recipeHits, otherRecipeHits = 0, 0
+			local targetMachineCount, totalMachineCount = 0, 0
+			local hasBaseMachine = false
+
+			for _, cid in ipairs(comp) do
+				local info = live.byModel[cid]
+				local model = info and info.model
+				if model and not model.transport and db.machines[model.name] then
+					totalMachineCount = totalMachineCount + 1
+					if targetMachines[model.name] then
+						targetMachineCount = targetMachineCount + 1
+						if model.name == baseMachine then
+							hasBaseMachine = true
+						end
+					end
+					for _, run in ipairs(info.runs) do
+						if targetRecipes[run.recipe.id] then
+							recipeHits = recipeHits + 1
+						else
+							otherRecipeHits = otherRecipeHits + 1
+						end
+					end
+				end
+			end
+
+			local belongs = false
+			if targetMachineCount > 0 then
+				if recipeHits > 0 then
+					belongs = true
+				elseif hasBaseMachine and otherRecipeHits == 0 then
+					belongs = true
+				elseif otherRecipeHits == 0 and (targetMachineCount * 2 >= totalMachineCount) then
+					belongs = true
+				end
+			end
+
+			if belongs then
+				matchedGroupCount = matchedGroupCount + 1
+				for _, cid in ipairs(comp) do
+					scope[cid] = true
 				end
 			end
 		end
 	end
 
+	local scopeIds = U.sortedKeys(scope)
+	table.sort(scopeIds, idLess)
+
 	local flow = live.flow or { reached = {}, inDeg = {}, outDeg = {} }
-	local marks, okMachines = {}, {}
+	local issueMarks, okMarks = {}, {}
 	local counts = { deadPipe = 0, deadOut = 0, noPower = 0, noInput = 0, stalled = 0, short = 0 }
 	local builtCounts = {}
 
-	local function addMark(model, level, priority, reason)
+	local function pushMark(list, model, level, priority, reason)
 		if model and model.instance then
-			table.insert(marks, { id = model.id, instance = model.instance, level = level, priority = priority, reason = reason })
+			table.insert(list, { id = model.id, instance = model.instance, level = level, priority = priority, reason = reason })
 		end
 	end
 
-	for id in pairs(scope) do
+	for _, id in ipairs(scopeIds) do
 		local info = live.byModel[id]
 		local model = info and info.model
 		if model and model.instance then
@@ -3175,13 +3232,13 @@ function Live.audit(db, live, result)
 							local key = portKey(id, port.name)
 							if (flow.inDeg[key] or 0) > 0 and (flow.outDeg[key] or 0) == 0 and not flow.reached[key] then
 								counts.deadPipe = counts.deadPipe + 1
-								addMark(model, "bad", 1, "管線死路／箭頭相撞")
+								pushMark(issueMarks, model, "bad", 1, "管線死路／箭頭相撞")
 								break
 							end
 						end
 					end
 				end
-			elseif info.fed ~= nil then
+			elseif not model.transport and db.machines[model.name] then
 				builtCounts[model.name] = (builtCounts[model.name] or 0) + 1
 				local level, priority, reason = nil, 99, nil
 				local function flag(lv, pr, rs)
@@ -3190,71 +3247,79 @@ function Live.audit(db, live, result)
 					end
 				end
 
-				local needsPower, use, can = false, 0, 0
-				for _, run in ipairs(info.runs) do
-					needsPower = needsPower or run.recipe.power > 0
-					use = use + run.use
-					can = can + run.can
-				end
-
-				if needsPower and info.powerNet and not isWired(live, info) then
-					counts.noPower = counts.noPower + 1
-					flag("bad", 2, "未接電線")
-				elseif #info.runs == 0 then
-					counts.noInput = counts.noInput + 1
-					flag("bad", 2, "沒有原料")
-				else
-					local hasNoInput, hasDeadOut, hasShort, hasStalled = false, false, false, false
+				if info.fed ~= nil then
+					local needsPower, use, can = false, 0, 0
 					for _, run in ipairs(info.runs) do
-						for _, input in ipairs(run.inputs) do
-							if #input.nets == 0 then
-								hasNoInput = true
-							else
-								local supply, demand = totals(input.nets, input.item, "supply"), totals(input.nets, input.item, "demand")
-								if supply < demand and not near(supply, demand) then
-									hasShort = true
-								end
-							end
-						end
-						for _, output in ipairs(run.outputs) do
-							if not output.open then
-								local hasExit = false
-								for _, net in ipairs(output.nets) do
-									if next(net.sinks) or next(net.tanks) or net.eaters[output.item] then
-										hasExit = true
-										break
+						needsPower = needsPower or run.recipe.power > 0
+						use = use + run.use
+						can = can + run.can
+					end
+
+					if needsPower and info.powerNet and not isWired(live, info) then
+						counts.noPower = counts.noPower + 1
+						flag("bad", 2, "未接電線")
+					elseif #info.runs == 0 then
+						counts.noInput = counts.noInput + 1
+						flag("bad", 2, "沒有原料")
+					else
+						local hasNoInput, hasDeadOut, hasShort, hasStalled = false, false, false, false
+						for _, run in ipairs(info.runs) do
+							for _, input in ipairs(run.inputs) do
+								if #input.nets == 0 then
+									hasNoInput = true
+								else
+									local supply, demand = totals(input.nets, input.item, "supply"), totals(input.nets, input.item, "demand")
+									if supply < demand and not near(supply, demand) then
+										hasShort = true
 									end
 								end
-								if not hasExit then
-									hasDeadOut = true
+							end
+							for _, output in ipairs(run.outputs) do
+								if not output.open then
+									local hasExit = false
+									for _, net in ipairs(output.nets) do
+										if next(net.sinks) or next(net.tanks) or net.eaters[output.item] then
+											hasExit = true
+											break
+										end
+									end
+									if not hasExit then
+										hasDeadOut = true
+									end
+								elseif #output.nets > 0 then
+									hasStalled = true
 								end
-							elseif #output.nets > 0 then
-								hasStalled = true
 							end
 						end
+						if can - use > 0.005 then
+							hasStalled = true
+						end
+						if hasNoInput then
+							counts.noInput = counts.noInput + 1
+							flag("bad", 2, "缺少輸入管線")
+						elseif hasDeadOut then
+							counts.deadOut = counts.deadOut + 1
+							flag("bad", 2, "輸出流向死路")
+						elseif hasStalled then
+							counts.stalled = counts.stalled + 1
+							flag("warn", 3, "下游停住或無去處")
+						elseif hasShort then
+							counts.short = counts.short + 1
+							flag("warn", 3, "原料不足未配平")
+						end
 					end
-					if can - use > 0.005 then
-						hasStalled = true
-					end
-					if hasNoInput then
-						counts.noInput = counts.noInput + 1
-						flag("bad", 2, "缺少輸入管線")
-					elseif hasDeadOut then
-						counts.deadOut = counts.deadOut + 1
-						flag("bad", 2, "輸出流向死路")
-					elseif hasStalled then
-						counts.stalled = counts.stalled + 1
-						flag("warn", 3, "下游停住或無去處")
-					elseif hasShort then
-						counts.short = counts.short + 1
-						flag("warn", 3, "原料不足未配平")
+				else
+					-- 無固定配方的目標機器（如太陽能板、風力發電機、樹木等）：檢查接電或接管
+					if info.powerNet and not isWired(live, info) then
+						counts.noPower = counts.noPower + 1
+						flag("bad", 2, "未接電線")
 					end
 				end
 
 				if level then
-					addMark(model, level, priority, reason)
+					pushMark(issueMarks, model, level, priority, reason)
 				else
-					table.insert(okMachines, model)
+					pushMark(okMarks, model, "good", 10, "正常")
 				end
 			end
 		end
@@ -3262,37 +3327,44 @@ function Live.audit(db, live, result)
 
 	-- 檢查規劃產線台數是否少蓋（僅作摘要提醒）
 	local missingParts = {}
-	if hasPlanned then
-		for _, name in ipairs(U.sortedKeys(plannedCounts)) do
-			local want, have = plannedCounts[name], builtCounts[name] or 0
-			if have < want then
-				local zh = db.machines[name] and db.machines[name].zh or name
-				table.insert(missingParts, zh .. " 少 " .. (want - have) .. " 台")
-			end
+	for _, name in ipairs(U.sortedKeys(plannedCounts)) do
+		local want, have = plannedCounts[name], builtCounts[name] or 0
+		if have < want then
+			local zh = db.machines[name] and db.machines[name].zh or name
+			table.insert(missingParts, zh .. " 少 " .. (want - have) .. " 台")
 		end
 	end
 
-	if #marks == 0 then
-		for index = 1, math.min(#okMachines, 30) do
-			addMark(okMachines[index], "good", 10, "正常")
-		end
-		local summary = #okMachines == 0 and "場上沒有可檢測的產線機器"
-			or ("產線檢測通過（綠光）：" .. #okMachines .. " 台機器皆正常"
-				.. (#missingParts > 0 and "；規劃差額：" .. table.concat(missingParts, "、") or ""))
-		return marks, summary, true
-	end
-
-	table.sort(marks, function(a, b)
+	-- 確定性排序：異常優先（紅 → 黃），再依機器 ID 升序，最後附加全部正常機器（綠）
+	-- 這樣無論場上有幾份複製產線，原本正常的永遠穩亮綠光、不會因另一份異常而亂跳
+	table.sort(issueMarks, function(a, b)
 		if a.priority ~= b.priority then
 			return a.priority < b.priority
 		end
-		return a.id < b.id
+		return idLess(a.id, b.id)
 	end)
-	local totalIssues = #marks
-	if #marks > 30 then
-		for index = #marks, 31, -1 do
-			marks[index] = nil
-		end
+	table.sort(okMarks, function(a, b)
+		return idLess(a.id, b.id)
+	end)
+
+	local marks = {}
+	for _, m in ipairs(issueMarks) do
+		table.insert(marks, m)
+	end
+	for _, m in ipairs(okMarks) do
+		table.insert(marks, m)
+	end
+
+	local totalIssues = #issueMarks
+	local totalOk = #okMarks
+	if totalIssues == 0 and totalOk == 0 then
+		return {}, "場上找不到符合此流程圖的已放置產線機器", false
+	end
+
+	if totalIssues == 0 then
+		local summary = string.format("檢測通過（%d 組產線，%d 台全正常）", matchedGroupCount, totalOk)
+			.. (#missingParts > 0 and ("；單份差額：" .. table.concat(missingParts, "、")) or "")
+		return marks, summary, true
 	end
 
 	local details = {}
@@ -3302,9 +3374,10 @@ function Live.audit(db, live, result)
 	if counts.noInput > 0 then table.insert(details, "沒接原料 " .. counts.noInput) end
 	if counts.stalled > 0 then table.insert(details, "下游停住 " .. counts.stalled) end
 	if counts.short > 0 then table.insert(details, "缺料 " .. counts.short) end
-	local summary = "發現 " .. totalIssues .. " 處異常（" .. table.concat(details, "、") .. "）"
-		.. (totalIssues > 30 and "，已標記前 30 處" or "")
-		.. "｜紅光=錯誤、黃光=警告；滑鼠指向看詳情"
+	local summary = string.format(
+		"發現 %d 處異常（%s），正常 %d 台｜紅=錯 黃=警 綠=正常",
+		totalIssues, table.concat(details, "、"), totalOk
+	)
 	return marks, summary, false
 end
 
@@ -5027,9 +5100,14 @@ function UI.updateHud()
 		UI.renderPin()
 	end
 	if UI.auditActive then
-		local auditInterval = UI.auditDirty and 0.6 or 2.0
-		if now - (UI.auditAt or 0) >= auditInterval then
-			UI.auditDirty, UI.auditAt = false, now
+		-- 場上連續變更（如複製貼上藍圖）時使用尾端防抖 1.0 秒，避免建到一半檢測亂跳；平時每 2.5 秒定期更新
+		if UI.auditDirty then
+			if now - (UI.auditDirtyAt or 0) >= 1.0 then
+				UI.auditDirty, UI.auditAt = false, now
+				UI.refreshAudit(true)
+			end
+		elseif now - (UI.auditAt or 0) >= 2.5 then
+			UI.auditAt = now
 			UI.refreshAudit(true)
 		end
 	end
@@ -5086,6 +5164,7 @@ function UI.startHud()
 			end
 			if UI.auditActive then
 				UI.auditDirty = true
+				UI.auditDirtyAt = os.clock()
 			end
 		end
 	end
@@ -5361,11 +5440,16 @@ end
 function UI.clearAudit()
 	UI.auditActive = false
 	UI.auditDirty = false
+	UI.auditDirtyAt = 0
 	UI.auditAllGood = nil
 	UI.auditAt = 0
 	if UI.auditFolder then
 		UI.auditFolder:Destroy()
 		UI.auditFolder = nil
+	end
+	if UI.auditBoxFolder then
+		UI.auditBoxFolder:Destroy()
+		UI.auditBoxFolder = nil
 	end
 	if UI.checkButton then
 		UI.checkButton.Text = "產線檢測"
@@ -5381,6 +5465,24 @@ function UI.clearAudit()
 	end
 end
 
+local AUDIT_MAX_HIGHLIGHTS = 28
+
+local function ensureAuditBoxFolder()
+	if UI.auditBoxFolder and UI.auditBoxFolder.Parent then
+		return UI.auditBoxFolder
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "IndustrialistAuditBoxes"
+	local ok = pcall(function()
+		folder.Parent = CoreGui
+	end)
+	if not ok or not folder.Parent then
+		folder.Parent = workspace
+	end
+	UI.auditBoxFolder = folder
+	return folder
+end
+
 function UI.refreshAudit(silent)
 	if not App.db or not UI.gui then
 		return
@@ -5388,7 +5490,9 @@ function UI.refreshAudit(silent)
 	local snap = Game.snapshot()
 	Game.readStates(snap)
 	local live = Live.analyze(App.db, snap)
-	local marks, summary, allGood = Live.audit(App.db, live, App.result)
+	local marks, rawSummary, allGood = Live.audit(App.db, live, App.result, App.plan)
+	local flowTitle = App.flowTitle and App.flowTitle() or ""
+	local summary = (flowTitle ~= "" and ("【" .. flowTitle .. "】") or "") .. rawSummary
 	local prevAllGood = UI.auditAllGood
 	UI.auditAllGood = allGood
 	UI.auditAt = os.clock()
@@ -5397,6 +5501,10 @@ function UI.refreshAudit(silent)
 		if UI.auditFolder then
 			UI.auditFolder:Destroy()
 			UI.auditFolder = nil
+		end
+		if UI.auditBoxFolder then
+			UI.auditBoxFolder:Destroy()
+			UI.auditBoxFolder = nil
 		end
 		if not silent then
 			UI.clearAudit()
@@ -5417,43 +5525,74 @@ function UI.refreshAudit(silent)
 		folder.Parent = UI.gui
 		UI.auditFolder = folder
 	end
+	local boxFolder = (#marks > AUDIT_MAX_HIGHLIGHTS) and ensureAuditBoxFolder() or UI.auditBoxFolder
 
-	-- 差異更新 Highlight，避免修好／重算時發光閃爍
+	-- 差異更新標記：
+	-- 前 28 個使用 Highlight（掛於 UI.gui）；
+	-- 第 29 個起改用同色 SelectionBox，且必須直接掛在 CoreGui / workspace（ScreenGui 內不會渲染 3D SelectionBox）
 	local existing = {}
 	for _, child in ipairs(folder:GetChildren()) do
 		if child:IsA("Highlight") then
 			existing[child.Name] = child
 		end
 	end
-
-	local keep = {}
-	for _, mark in ipairs(marks) do
-		local name = "Audit_" .. mark.id
-		keep[name] = true
-		local palette = AUDIT_COLORS[mark.level] or AUDIT_COLORS.warn
-		local hl = existing[name]
-		if not hl then
-			hl = Instance.new("Highlight")
-			hl.Name = name
-			hl.FillTransparency = 0.48
-			hl.OutlineTransparency = 0
-			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			hl.Parent = folder
-		end
-		if hl.Adornee ~= mark.instance then
-			hl.Adornee = mark.instance
-		end
-		if hl.FillColor ~= palette.fill then
-			hl.FillColor = palette.fill
-		end
-		if hl.OutlineColor ~= palette.outline then
-			hl.OutlineColor = palette.outline
+	if boxFolder and boxFolder.Parent then
+		for _, child in ipairs(boxFolder:GetChildren()) do
+			if child:IsA("SelectionBox") then
+				existing[child.Name] = child
+			end
 		end
 	end
 
-	for name, hl in pairs(existing) do
+	local keep = {}
+	for index, mark in ipairs(marks) do
+		local useHighlight = index <= AUDIT_MAX_HIGHLIGHTS
+		local wantClass = useHighlight and "Highlight" or "SelectionBox"
+		local targetParent = useHighlight and folder or boxFolder
+		local name = "Audit_" .. mark.id
+		keep[name] = true
+		local palette = AUDIT_COLORS[mark.level] or AUDIT_COLORS.warn
+		local obj = existing[name]
+		if obj and (obj.ClassName ~= wantClass or obj.Parent ~= targetParent) then
+			obj:Destroy()
+			obj = nil
+		end
+		if not obj then
+			obj = Instance.new(wantClass)
+			obj.Name = name
+			if useHighlight then
+				obj.FillTransparency = 0.48
+				obj.OutlineTransparency = 0
+				obj.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			else
+				obj.LineThickness = 0.12
+				obj.SurfaceTransparency = 0.55
+			end
+			obj.Parent = targetParent
+		end
+		if obj.Adornee ~= mark.instance then
+			obj.Adornee = mark.instance
+		end
+		if useHighlight then
+			if obj.FillColor ~= palette.fill then
+				obj.FillColor = palette.fill
+			end
+			if obj.OutlineColor ~= palette.outline then
+				obj.OutlineColor = palette.outline
+			end
+		else
+			if obj.Color3 ~= palette.outline then
+				obj.Color3 = palette.outline
+			end
+			if obj.SurfaceColor3 ~= palette.fill then
+				obj.SurfaceColor3 = palette.fill
+			end
+		end
+	end
+
+	for name, obj in pairs(existing) do
 		if not keep[name] then
-			hl:Destroy()
+			obj:Destroy()
 		end
 	end
 
@@ -5485,6 +5624,13 @@ function UI.toggleAudit()
 		return
 	end
 	if not App.db then
+		return
+	end
+	if not App.flowPicked then
+		if UI.window and not UI.window.Visible then
+			UI.setVisible(true)
+		end
+		UI.toast("請先在左側清單選擇對應的流程圖，再按下「產線檢測」")
 		return
 	end
 	UI.refreshAudit(false)
@@ -5614,6 +5760,7 @@ function App.recompute(rebuild)
 	end
 	if UI.auditActive then
 		UI.auditDirty = true
+		UI.auditDirtyAt = os.clock()
 	end
 	App.save()
 end
@@ -5660,7 +5807,21 @@ function App.defaultPlan()
 	}
 end
 
+function App.flowTitle()
+	local base = App.plan and App.plan.base
+	if not base or not App.db then
+		return ""
+	end
+	if base.kind == "machine" and App.db.byId[base.recipe] then
+		return App.db.byId[base.recipe].machine.zh .. " ×" .. U.num(base.count)
+	elseif base.kind == "item" and App.db.items[base.item] then
+		return App.db.items[base.item].zh
+	end
+	return ""
+end
+
 function App.setBase(base)
+	App.flowPicked = true
 	App.plan.base = base
 	-- 下游選擇是針對前一條產線的剩餘物，換基準後會變成不相干的機器
 	App.plan.cons = {}

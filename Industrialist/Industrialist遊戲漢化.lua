@@ -50,12 +50,13 @@ local function trim(s)
 	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- 標準化文字作為查表鍵：統一換行、壓縮每行首尾空白，避免因多餘空白失配
+-- 標準化文字作為查表鍵：統一換行、彎引號轉直引號、壓縮每行首尾空白，避免因多餘空白或標點失配
 local function normalizeLookupKey(text)
 	if type(text) ~= "string" then
 		return ""
 	end
 	local s = text:gsub("\r\n", "\n"):gsub("\r", "\n")
+	s = s:gsub("\226\128\153", "'"):gsub("\226\128\152", "'")
 	s = trim(s)
 	s = s:gsub("[ \t]+\n", "\n"):gsub("\n[ \t]+", "\n")
 	s = s:gsub("[ \t]+", " ")
@@ -315,6 +316,34 @@ local UI_EXACT_ZH = {
 	["Auto Sell ON"] = "自動出售：開啟",
 	["Auto Sell OFF"] = "自動出售：關閉",
 	["Research"] = "研究",
+
+	-- 研究樹（Research）側欄與科技節點名詞統一
+	["Requirements:"] = "前置需求：",
+	["Description:"] = "描述：",
+	["Unlocks:"] = "解鎖項目：",
+	["Already unlocked!"] = "已解鎖！",
+	["Advanced MV Pole"] = "進階中壓電線桿",
+	["MV Poles"] = "中壓電線桿",
+	["LV Pole"] = "低壓電線桿",
+	["HV Pole"] = "高壓電線桿",
+	["HV Battery"] = "高壓電池",
+	["HV battery MK2"] = "高壓電池 MK2",
+	["HMV Tower"] = "高中壓電力塔（HMV）",
+	["Double MV Battery"] = "雙聯中壓電池",
+	["MV Battery"] = "中壓電池",
+	["Rusty Battery"] = "生鏽電池",
+	["Compact Coal Generator"] = "小型燃煤發電機",
+	["Industrial Plastic Molding"] = "工業塑膠成型",
+	["Plastic Molding"] = "塑膠成型",
+	["Plastics"] = "塑膠",
+	["Large Turbines"] = "大型渦輪機",
+	["Turbines"] = "渦輪機",
+	["Liquid Burner (dump)"] = "廢液燃燒器（排放）",
+	["Solar Panel 1"] = "太陽能板 1",
+	["Solar Farm 1"] = "太陽能農場 1",
+	["Power Rate Calculator"] = "電力流量計",
+	["Power Rate Calculator 2"] = "電力流量計 2",
+	["Power Rate Calculator 3"] = "電力流量計 3",
 }
 
 -- 2.4 未翻譯的機器說明（Shop.description，已標準化換行空白）
@@ -625,6 +654,292 @@ local DETAILED_DESC_ZH = {
 		"氣體冷卻基本步驟：\n1. 使用氣體壓縮機將氣體加壓\n2. 以設為熱交換器模式的鍋爐將加壓氣體冷卻回室溫\n3. 送入渦輪膨脹機進行膨脹降溫",
 }
 
+-- 2.6 研究樹科技描述（ResearchTree._Tree 全部 142 條，遊戲會以 <stroke>...</stroke> 包裝導致 Roblox 全部漏翻）
+local RESEARCH_DESC_ZH = {
+	["Can work a lot faster than the normal assembler and do even more recipes."] =
+		"運作速度遠快於一般組裝機，並支援更多進階配方。",
+	["A humongous version of the Chemical Reactor. A key component in nuclear fuel production, though it can also perform some standard Chemical Reactor recipes at a much larger scale."] =
+		"超大型強化版化學反應器，是核燃料生產的核心設備，同時也能以更大規模處理部分標準化學反應器配方。",
+	["Unlocks the Advanced Coal Drill, which extracts Coal without any pollution being emitted. Consumes more power."] =
+		"解鎖「進階煤礦鑽機」，開採煤炭時不會產生任何污染，但耗電量較高。",
+	["Unlocks the Advanced Copper Drill, which extracts Raw Copper without any pollution being emitted. Consumes more power."] =
+		"解鎖「進階銅礦鑽機」，開採原銅時不會產生任何污染，但耗電量較高。",
+	["Unlocks gas compressor and the turbo expander, which allow you to super-cool nitrogen (or helium/hydrogen) to super cold temperatures. The chain is usually gas -> compressor -> hot pressurized gas -> cooling it down (like with boiler in heat exchanger mode) -> optionally cooling it down by re-feeding cold gas -> turbo expander -> cold gas. This cold gas can then be used in the Gas Cryogenic Plant to refine Methane or liquefy Methane into LNG (among some other things)."] =
+		"解鎖氣體壓縮機與渦輪膨脹機，可將氮氣（或氦氣／氫氣）超低溫冷卻。常見流程：氣體 → 壓縮機 → 高溫加壓氣體 → 降溫（例如用熱交換器模式的鍋爐）→ 選配以冷氣體再預冷 → 渦輪膨脹機 → 低溫冷氣體。這些冷氣體可供氣體低溫分離廠精煉甲烷，或將甲烷液化為液化天然氣（LNG）等。",
+	["Lets you manage HV power flow like with a pipe valve or overflow gate. Also unlocks the HV Power Dump."] =
+		"讓你像使用管線閥門或溢流閥一樣調控高壓電力流向，並同時解鎖高壓電力洩放器。",
+	["Even more complicated components, but they also make your circuits simpler and cleaner!"] =
+		"更進階複雜的邏輯元件，但能讓你的電路設計更簡潔俐落！",
+	["MV pole but better! Has 4 nodes and transfers a combined total transfer of 1.08MMF/s!"] =
+		"更強的中壓電線桿！擁有 4 個接點，合計總傳輸量可達 1.08 MMF/s！",
+	["Unlocks several interconnected machines for producing large amounts of diesel, machine oil, and other materials. The recipes are fairly complex and can't be easily explained here, so be sure to check the recipe book."] =
+		"解鎖多台環環相扣的進階煉油設備，用於大量生產柴油、機油與其他化工原料。配方相當複雜難以在此詳述，請務必查閱配方書。",
+	["Unlocks the Advanced Oxidation Plant. Key in nuclear fuel production."] =
+		"解鎖「進階氧化廠」，核燃料生產鏈中的關鍵設備。",
+	["Lets you manage power flow like with a pipe valve or overflow gate. Also unlocks the Power Dump."] =
+		"讓你像使用管線閥門或溢流閥一樣調控電力流向，並同時解鎖電力洩放器。",
+	["Consumes a large amount of power to cryogenically separate air into liquid nitrogen, oxygen, and argon, plus a bit of residue."] =
+		"消耗大量電力，透過低溫分離技術將空氣分離為液態氮、氧氣、氬氣，以及少量殘渣。",
+	["Unlocks the Alloyer, used to create several alloys, most notably Purple Gold and Ferroaluminium Alloy."] =
+		"解鎖「合金爐」，用於冶煉多種合金，其中最著名的是紫金與鐵鋁合金。",
+	["An entire magnitude better fluid pipes! Capable of transferring 120 L/s, making them ideal for high-flow applications such as steam transport."] =
+		"整整提升一個量級的流體管線！傳輸速度高達 120 L/s，非常適合蒸氣輸送等大流量場景。",
+	["Ever needed to cross two different pipelines? No problem! With this certified over-engineered pipe intersection (don't ask how it works), you can do it all in a compact and efficient way."] =
+		"需要讓兩條不同管線立體交叉？沒問題！透過這款過度設計的認證交叉管（別問原理），即可緊湊又高效地完成跨接。",
+	["Way better Item pipes! Transfers up to 120 U/s.\n\nNot always the most practical upgrade, but they look great!"] =
+		"強大許多的物品管線！傳輸量高達 120 個/秒。\n\n雖然未必每次都用得到這麼高，但外型超帥！",
+	["An oversize blast furnace. Due to its size, it loses abillity to do some of the more precise recipes, but it makes up for it with its speed."] =
+		"超大型高爐。因體積龐大而無法製作部分精細配方，但以極高的生產速度補足了這一點。",
+	["Allows you to turn water into steam. The boiler operates on two water systems. The first is the 'unpressurized' loop: Turbine → (water) → Boiler → (steam) → Turbine → power. The second is the 'pressurized' loop: Heat Source (Firebox) → (hot water) → Boiler → (cooler water) → Heat Source (Firebox). This research isn't very useful on its own, so make sure to grab the Firebox and Large Turbine as well!"] =
+		"將水加熱轉換為蒸氣。鍋爐包含兩套水循環系統：其一為「非加壓迴路」：渦輪機 →（水）→ 鍋爐 →（蒸氣）→ 渦輪機 → 發電；其二為「加壓迴路」：熱源（燃燒室）→（熱水）→ 鍋爐 →（降溫水）→ 熱源（燃燒室）。單獨研究用途有限，記得一併解鎖燃燒室與大型渦輪機！",
+	["Allows you to cut off power flow when needed. Usually not necessary, but nice to have."] =
+		"可在需要時手動切斷電力流通。平時未必必備，但裝著很方便。",
+	["Like a regular breaker, but with 4 nodes and 4 breakers all packed into one!"] =
+		"與一般斷路器相同，但將 4 組接點與 4 個開關整合在同一機體內！",
+	["Unlocks brick (and part of concrete) manufacturing machines. Produce raw bricks at the concrete plant from clay and then cast them in the kiln."] =
+		"解鎖磚塊（以及部分混凝土）製造設備。先在混凝土廠用黏土製成生磚，再送進窯爐燒製成型。",
+	["Unlocks the Gas Centrifuge, which enriches low-grade uranium mixtures into higher-grade material, a critical step in nuclear energy production."] =
+		"解鎖「氣體離心機」，將低濃度的鈾混合物濃縮為高濃度核材料，是核能發電不可或缺的關鍵步驟。",
+	["Allows you to pre-charge lithium batteries, which naturally increases their sell value."] =
+		"可替鋰電池預先充電，藉此顯著提高售價。",
+	["Unlocks the craft assembler of chemistry, capable of performing a wide variety of recipes related to acids and other chemical processes."] =
+		"解鎖化學界的萬用組裝機「化學反應器」，能執行各種酸液與化工製程配方。",
+	["Choo choo! An old, barely held-together steam engine that generates power using coal and water. Surprisingly effective!"] =
+		"嘟嘟！一台勉強拼湊起來的老式蒸汽發電機，消耗煤炭與水發電，效果卻出奇地好！",
+	["Unlocks a massive coal power plant with its own startup sequence. This is one of the most advanced structures in the game, requiring extensive infrastructure and planning. Also unlocks huge heat exchangers (essentially upgraded Boilers) for large-scale steam production. It's one of the best power sources available, but expect it to demand significant time, money, and effort to set up."] =
+		"解鎖擁有獨立啟動流程的超大型燃煤電廠。這是遊戲中最進階的設施之一，需要完整的配套基建與規劃；同時解鎖大型熱交換器（本質為升級版鍋爐）以大規模產氣。雖然是頂級電源之一，但建置需投入大量時間、資金與心力。",
+	["A very niche fluid gate. Redirects fluid to another output if its temperature falls below a set target."] =
+		"相當小眾的流體溫控閥：當流體溫度低於設定目標時，自動導向至另一出口。",
+	["Very similar to its coal generator counterpart, just way lazier. Comes with its own turbine, water supply, and everything, just feed it coal! The trade-off is lower power output compared to other coal burners."] =
+		"與一般燃煤發電機類似，但更適合懶人——內建渦輪與供水，只要餵煤就會發電！代價是發電量比其他燃煤方案低。",
+	["Unlocks the machines required to produce concrete blocks and reinforced concrete blocks. Requires gravel, which can be obtained using the Grinder."] =
+		"解鎖生產混凝土塊與鋼筋混凝土塊所需的機器，原料需要可由研磨機取得之礫石。",
+	["Unlocks the Copper Drill, which, much like the Coal Drill, extracts Raw Copper. It can later be refined into ingots and wires for higher sell value."] =
+		"解鎖「銅礦鑽機」，與煤礦鑽機類似但開採原銅，後續可精煉為銅錠與銅線以獲得更高售價。",
+	["Unlocks a pretty universal piece of equipment. Can assemble various things, notably Chairs and Gearboxes. Make sure to check recipes before usage!"] =
+		"解鎖相當萬用的「組裝機」，可製作椅子、變速箱等多種產品。使用前請先查看配方書！",
+	["Burns diesel to generate electricity. Diesel can be produced from crude oil using Diesel Refineries and Crude Oil Separators."] =
+		"燃燒柴油發電。柴油可透過原油分離器與柴油精煉廠由原油提煉而成。",
+	["Allows you to refine Crude Diesel into Refined Diesel through several steps. Residue is produced as a byproduct and should be stored, as it's completely useless. Refined Diesel sells for more and, more importantly, generates more power."] =
+		"將粗柴油分階段精煉為精煉柴油。過程中會產生毫無用處的副產物「殘渣」，建議妥善儲存。精煉柴油不只售價更高，發電效率也更強。",
+	["Double the batteries, yet somehow stores five times more! Rated at a capacity of 50 MMF."] =
+		"電池數量翻倍，容量卻神奇地變成五倍！額定儲電量 50 MMF。",
+	["Allows you to process raw ores (such as Raw Copper and Raw Iron) into ingots for higher sell value."] =
+		"可將原礦（如原銅、原鐵）熔煉鑄造成金屬錠，大幅提高售價。",
+	["Uses large amounts of electricity to heat water. Water is notoriously expensive to heat, so don't be surprised when this costs a fortune to run. It's recommended to use other heating methods unless you've developed cheap electricity production."] =
+		"消耗大量電力加熱水。水的加熱成本極高，看到驚人耗電別太意外；除非已具備廉價大規模電力，否則建議使用其他加熱方式。",
+	["Unlocks the Electrolysis Plant, which allows you to produce Hydrochloric Acid and Sodium Hydroxide, both essential for large-scale power plant operations."] =
+		"解鎖「電解廠」，用於生產鹽酸與氫氧化鈉，兩者皆是大型電廠運作不可或缺的關鍵化學品。",
+	["A stepping stone towards power storage technology."] =
+		"邁向儲電科技的基礎前置研究。",
+	["Doesn't unlock anything on its own but allows you to progress further."] =
+		"本身不解鎖任何設備，但為後續高階科技的前置門檻。",
+	["Burns coal to heat up water. The output water reaches high temperatures and remains in liquid form. To convert it into steam and eventually electricity, pair it with a Boiler and a Large Turbine. For more details, check the Boiler research page."] =
+		"燃燒煤炭將水加熱至高溫液態熱水。若要轉成蒸氣並發電，請搭配鍋爐與大型渦輪機（詳見鍋爐研究頁面）。",
+	["Unlocks an oversized furnace that consumes coke fuel and a significant amount of power to melt down ores and instantly cast them into ingots on a large scale."] =
+		"解鎖超大型鑄造爐，消耗焦炭與大量電力，可大規模熔煉礦石並直接鑄成金屬錠。",
+	["Burns Methane to produce hot water. It's relatively clean compared to coal and diesel. Generates enough hot water for around 10 Boilers, so expect some complex piping!"] =
+		"燃燒甲烷產生熱水，相較煤炭與柴油乾淨許多。單台產出的熱水量約可供應 10 座鍋爐，請準備好面對複雜配管！",
+	["Allows you to refine Raw Gas into Methane. Gas Cryogenic Plant itself can refine only Water Free gas into methane. You obtain Water-free gas via Gas Condenser, which turns Raw Gas into Water-Free gas. Gas cryogenic plant is best used with external coolant that you unlock later, but it can also run on its own with its self cooling mode."] =
+		"可將原料氣精煉為甲烷。氣體低溫分離廠僅能處理「無水氣體」，需先用氣體冷凝器將原料氣轉成無水氣體。低溫分離廠搭配後續解鎖的外部冷卻氣體效果最佳，但也能先用內建自冷模式運作。",
+	["Unlocks several modular components used in Gas Turbine assembly. Gas turbines burn any liquid fuel (methane, gasolines, diesels or even oils). The general structure is air inputs -> compressors -> combustion chambers -> turbines -> exhaust -> generator. Fuel is burnt in high pressure chambers. This high pressure hot gas is later used to spin turbines and power the shaft-connected compressors and the generator. Requires quite a bit of experimentation to get right."] =
+		"解鎖燃氣渦輪機的各式模組化組件，可燃燒各類燃料（甲烷、汽油、柴油甚至重油）。基本結構：進氣口 → 壓縮機 → 燃燒室 → 渦輪葉片 → 排氣口 → 發電機。燃料在高壓燃燒室燃燒後，高溫高壓氣體推動渦輪帶動同軸壓縮機與發電機，需要多方實驗微調才能達到最佳效率。",
+	["Burns gasoline to generate electricity. Gasoline is usually a by-product of diesel manufacturing and can be sold or saved for future use, such as in research."] =
+		"燃燒汽油發電。汽油通常是精煉柴油時的副產物，可直接出售，或留作發電與研究用途。",
+	["Taps into the planet's geothermal energy by injecting water deep underground and pumping it back up. Some water is lost in the process. Geothermal wells can be chained together to achieve higher temperatures. The resulting hot water can then be used in a Boiler setup to power a Large Turbine."] =
+		"將水注入地底深處再抽回以汲取地熱能源（過程會損失部分水量）。多口地熱井可串聯以達到更高水溫，產出的熱水可送入鍋爐驅動大型渦輪機發電。",
+	["Unlocks the Gold Acid Refinery, and as the name suggests, it requires acid. Better acids result in higher gold yields. Make sure to check the recipes to learn more."] =
+		"解鎖「黃金酸煉廠」，顧名思義需要酸液才能運作，使用越高等級的酸液黃金產量越高。詳情請查看配方書。",
+	["A golden fluid silo for storing lots of extra fluid! Stores 1,000,000L."] =
+		"用於儲存海量子液體的黃金流體儲槽！容量高達 1,000,000 L。",
+	["A golden item silo for storing lots of extra items! Stores 1,000,000U."] =
+		"用於儲存海量物品的黃金物品儲倉！容量高達 1,000,000 個。",
+	["Unlocks the Trommel, a simple machine that filters materials (such as soil) based on density. Primarily used in gold production and later in more advanced processes."] =
+		"解鎖「滾筒篩」，依密度篩選土壤等材料的簡易設備，主要用於黃金提煉與後續進階製程。",
+	["Unlocks the Grinder. While not entirely useful on its own, it is nearly a requirement to make concrete and has many other uses in ore refining. Make sure to check recipes!"] =
+		"解鎖「研磨機」。單看似乎用途有限，但幾乎是製造混凝土的必備設備，在礦石精煉上也有眾多用途，記得查閱配方！",
+	["Ever thought your old Grinder was too slow? We've got you covered!"] =
+		"嫌舊的研磨機太慢了嗎？這台升級版幫你搞定！",
+	["High-Medium Voltage Tower. Has a combined transfer rate of 6MMF/s."] =
+		"高中壓電力塔（HMV），合計總傳輸速率達 6 MMF/s。",
+	["Stores a large amount of power. Despite its name, it doesn't actually use high-voltage cables, so don't confuse it with future HV technology. Has a capacity of up to 1 GMF."] =
+		"可儲存大量電力。雖然名字裡有高壓，實際上並不走高壓電線，別和後續高壓（HV）系統搞混了！最大容量 1 GMF。",
+	["Unlocks the ultimate power transfer technology. Transfers power through high-voltage cables, requiring transformers to supply lower-tier machines and equipment. Placing an HV Pole also unlocks access to Sandbox Mode. Transfers up to 960MMF/s when all 8 nodes are used."] =
+		"解鎖終極輸電科技！透過高壓電纜輸電，需搭配變壓器才能降壓供給一般設備。放置高壓電線桿同時會解鎖沙盒模式；8 個接點全開時總傳輸量高達 960 MMF/s。",
+	["A heavy-duty battery for high-voltage systems. Can't be practically filled, and it becomes less efficient the closer it gets to full capacity. The node is high voltage, so you might need transformers depending on your application."] =
+		"專為高壓系統打造的重型電池。幾乎不可能完全充滿，且越接近滿電效率越低；接點為高壓規格，請依需求搭配變壓器。",
+	["Billions must handcrank for free energy."] =
+		"億萬人齊手搖，免費發電靠雙手。",
+	["Doesn't unlock anything on its own, but is a step towards better poles."] =
+		"本身不解鎖設備，是邁向更強電線桿的前置科技。",
+	["Truck depot²! Hauls up to 400 units when fully loaded. Perfect for heavy-duty industry."] =
+		"卡車貨站平方強化版！滿載可運送高達 400 件物品，重工業必備。",
+	["Unlocks the better diesel refinery, which runs faster and more efficiently, but needs machine oil to do so."] =
+		"解鎖更進階的柴油精煉廠，速度更快、效率更高，但需要供應機油運作。",
+	["Unlocks a more advanced and precise version of the Electric Furnace, designed for processing gold and aluminium!"] =
+		"解鎖更進階精密的「工業電爐」，專為加工黃金與鋁而設計！",
+	["Unlocks the Industrial Firebox. While it might sound like a direct upgrade to the standard Firebox, it's primarily used for producing Sulfur and various other materials. Make sure to check the recipes!"] =
+		"解鎖「工業燃燒室」。雖然聽起來像一般燃燒室的直接升級版，但它主要用於生產硫磺及其他多種材料，務必查閱配方！",
+	["The bigger and faster brother of the Plastic Molding Machine. Not much else to say - bigger, faster, and cooler."] =
+		"塑膠成型機的更大更快強化兄弟——沒別的，就是更大、更快、更帥。",
+	["Unlocks a more precise version of the Roller, capable of handling fragile material recipes such as gold wire or magnet rolling."] =
+		"解鎖更精密的「工業滾壓機」，能處理金線、磁鐵滾壓等易損材料配方。",
+	["Unlocks the steam-powered Industrial Sawmill. Greatly reduces the time needed to process wood, but requires a Boiler setup to produce steam."] =
+		"解鎖蒸氣驅動的「工業鋸木廠」，大幅縮短木材加工時間，但需搭配鍋爐提供蒸氣。",
+	["Ever needed to cross two different pipelines? No problem! With this certified under-engineered pipe intersection, you can make it work... somehow."] =
+		"需要讓兩條不同管線交叉？沒問題！用這套勉強拼湊的陽春交叉管，總之……能動就行。",
+	["Unlocks the Iron Drill, which extracts Raw Iron. Raw Iron is similar to Raw Copper but generally has a higher value."] =
+		"解鎖「鐵礦鑽機」以開採原鐵。原鐵與原銅類似，但通常價值更高。",
+	["Automatically redirects items to the side path when the forward node is full."] =
+		"當前方出口已滿時，自動將物品分流至側向管路。",
+	["The kind of power pole you'd rig up for your backyard experiments!"] =
+		"就像在自家後院搞實驗時隨手搭起來的低壓電線桿！",
+	["The big brother of the Diesel Generator. Consumes more fuel and requires both water and machine oil to run, but rewards you with a hefty amount of power."] =
+		"柴油發電機的巨無霸老大哥。消耗更多燃料且需同時供應水與機油，但會回報非常可觀的電力。",
+	["Unlocks large-capacity fluid pipes ideal for major power plants such as coal and nuclear, or any setup requiring higher flow rates."] =
+		"解鎖大容量大型流體管線，非常適合燃煤電廠、核電廠或任何需要極高流量的系統。",
+	["Allows you to sell liquids in bulk quantities. And no, selling water still isn't worth it!"] =
+		"可大批量出售液體——而且別想了，賣水依然不划算！",
+	["Allows precise control over large liquid pipe flow. Can redirect specific percentages of any given flow to another direction."] =
+		"精準控制大型流體管流量，可依指定百分比將流體導向至另一出口。",
+	["Unlocks the Large Oil Rig, which optionally consumes acid to operate at higher speeds. Occupies more space than the Oil Rig."] =
+		"解鎖「大型鑽油平台」，可選配輸入酸液以大幅提高開採速度，但佔地面積比一般鑽油平台大。",
+	["A stepping-stone research toward large-scale production. Doesn't unlock anything on its own."] =
+		"邁向大規模發電的墊腳石研究，本身不解鎖設備。",
+	["The workhorse of any steam setup. Converts steam's kinetic energy into usable electricity by spinning a dynamo. Early on, it should be paired with the Firebox and Boiler. For more details, check the Boiler research page."] =
+		"所有蒸氣發電系統的主力核心，透過蒸氣推動發電機轉動發電。前期建議與燃燒室、鍋爐搭配使用（詳見鍋爐研究頁面）。",
+	["Unlocks the Liquid Burner! Works much like the Liquid Dump, but with a bit more style."] =
+		"解鎖「廢液燃燒器」！功能與廢液傾倒口相似，但看起來更有氣勢。",
+	["Automatically redirects fluids to the side path when the forward node is full."] =
+		"當前方出口已滿時，自動將流體分流至側向管路。",
+	["Allows you to sell liquids. And no, selling water isn't worth it!"] =
+		"讓你能出售液體——而且別想了，賣水真的不划算！",
+	["Unlocks the Lithium Ore Drill and Lithium Brine Extractor - two different methods of producing Lithium. The drill extracts it directly but skips some processing, while the extractor harvests dissolved lithium from water. Make sure to check the recipes to learn more."] =
+		"解鎖「鋰礦鑽機」與「鋰滷水萃取器」兩種製鋰路線：鑽機直接開採省去部分步驟，萃取器則從水中提取溶解鋰。詳情請查閱配方書。",
+	["Unlocks gates and related components. Highly complex, but cool to experiment with! Also a must-have for operating advanced machinery like the Logic Assembler (for microchips) and Research Station 4 (for research boosts)."] =
+		"解鎖邏輯閘與相關電路元件。結構相當複雜但非常有趣，更是驅動邏輯組裝機（製造微晶片）與研究站 4（提升研究上限）等高階機器的必備科技。",
+	["The most complex thing in the game so far! Requires logic to operate. Can produce different tiers of microchips, all the way up to 8x64x Microchip!"] =
+		"目前遊戲中最複雜的機器！必須搭配邏輯電路才能運作，可生產各階微晶片，最高達 8x64x 微晶片！",
+	["Reduces the number of pipes needed, saving placement clicks and improving server performance."] =
+		"減少所需鋪設的管線節數，省去大量點擊並提升伺服器效能。",
+	["Larger battery. Stores up to 10MMF."] =
+		"更大容量的電池，最高可儲存 10 MMF。",
+	["MV Pole capable of transferring up to 60 kMF/s (60,000 MF/s) through its two nodes."] =
+		"中壓電線桿，透過兩個接點合計最高可傳輸 60 kMF/s（60,000 MF/s）。",
+	["A stepping stone toward more advanced power pole technology."] =
+		"邁向更進階電線桿科技的墊腳石研究。",
+	["A bigger fluid silo for storing extra fluid! Stores 3,000L."] =
+		"更大的流體儲槽，可儲存 3,000 L 液體！",
+	["A bigger item silo for storing extra items. Stores 5000U."] =
+		"更大的物品儲倉，可儲存 5,000 件物品。",
+	["Unlocks a massive new mineshaft drill. Requires Drill Heads produced with the Lathe. Output quality and quantity depend on drilling depth. It takes some time to dig down, but dynamite can be used to speed up the process!"] =
+		"解鎖超大型「礦井鑽機」，需搭配車床製作的鑽頭運作。產出品質與產量取決於挖掘深度；下挖需要時間，但可投入炸藥加速！",
+	["Despite being smaller (although debatable) than the Large Diesel Engine, it achieves higher fuel efficiency. Its modular design can be confusing at first, but once you get the hang of it, you can scale up and build generators of any size with ease!"] =
+		"體積比大型柴油機更小（雖然見仁見智），燃料效率卻更高！模組化設計一開始可能有點難懂，但上手後就能輕鬆自由擴展成任意規模的發電機組！",
+	["Unlocks the Modular Tree Farm. Produces Oak Logs using only water and power. It's a modular structure that may seem complicated at first, but it's quite simple once you get the hang of it."] =
+		"解鎖「模組化樹木農場」，只需水與電力即可自動生產橡木原木。一開始看起來有些複雜，摸熟後其實相當簡單。",
+	["Unlocks modular turbines required to fully utilize the Coal Power Plant or Nuclear Power Plant for power generation."] =
+		"解鎖模組化渦輪機，完整發揮燃煤電廠或核能電廠發電潛力的必備設備。",
+	["Unlocks the Gas Well. While raw natural gas isn't very useful on its own, it can later be processed (with the right technology) into Methane for power and LNG for profit."] =
+		"解鎖「天然氣井」。原始天然氣本身用處不大，但搭配後續科技即可加工成甲烷發電，或液化為液化天然氣（LNG）賺取暴利。",
+	["Unlocks the Nuclear Power Plant, utilizing one of the most efficient practical power generation methods known to date. Unlike the Coal Power Plant, the Nuclear Power Plant must be operated with utmost safety to avoid any unforeseen consequences."] =
+		"解鎖「核能電廠」，採用目前最高效的實用發電方式。不同於燃煤電廠，核電廠務必嚴格控管安全，以免引發無法挽回的災難性後果。",
+	["Unlocks the Oil Rig. Some would say it's the lifeblood of any industry. With oil, you'll later be able to produce everything from diesel to plastics to rubber."] =
+		"解鎖「鑽油平台」。石油堪稱現代工業的命脈——有了原油，之後從柴油、塑膠到橡膠全都能生產。",
+	["Unlocks an alternative method of obtaining oil (it needs to be processed afterwards), though it requires both acid and sand. Also opens the path to rubber production."] =
+		"解鎖另一種水力壓裂採油路線（產物需再加工），需要消耗酸液與沙子，同時也是開啟橡膠生產線的必經之路。",
+	["Allows you to refine Crude Oil into Gasoline, Crude Diesel, and Residue. Crude Diesel can later be refined in Diesel Refineries into Refined Diesel, while Residue is completely useless, just store it and forget about it!"] =
+		"將原油精煉為汽油、粗柴油與殘渣。粗柴油可送往柴油精煉廠進一步製成精煉柴油；至於毫無用處的殘渣，就找儲槽塞著眼不見為淨吧！",
+	["Unlocks the Ore Enrichment Facility, which allows you to process raw ores (notably Raw Uranium) into more usable forms. A key component of nuclear energy production."] =
+		"解鎖「礦石濃縮設施」，將原礦（尤其是原鈾）加工成更實用的形態，是核能生產鏈的重要環節。",
+	["Allows you to turn Oak Logs into paper. Not particularly useful early on, but becomes more useful later for making dynamite and filters."] =
+		"將橡木原木加工成紙張。前期用途不大，但後期製作炸藥與濾網時非常關鍵。",
+	["For moving around items and fluids to wherever you want!"] =
+		"將物品與流體輸送到廠區內你想送達的任何地方！",
+	["Allows you to mold plastic pellets into Plastic Casings, which can later be combined with Crankshafts to produce valuable Gearboxes."] =
+		"將塑膠粒壓模成型為塑膠外殼，後續可與曲軸組裝成高價值的變速箱。",
+	["Unlocks several machines required for plastic production. Plastics can be quite complicated to make. They can be used to produce Plastic Casings, which can then be combined with Crankshafts to create Gearboxes. As always, make sure to check the recipes."] =
+		"解鎖生產塑膠所需的多台機器。塑膠產線相當複雜，成品可製成塑膠外殼再搭配曲軸組裝變速箱。老話一句：務必查閱配方書。",
+	["Allows you to measure Pollution levels in your world. Also unlocks the Liquid Dump, which can dispose of any liquid at the cost of pollution. Pollution naturally builds up from industrial activity. It isn't an immediate threat, but it will catch up to you over time. Unlock and use the Scrubber to combat pollution."] =
+		"解鎖污染測量儀與「廢液傾倒口」（以製造污染為代價處理任何液體）。工業運作會自然累積污染，短期內不會立刻致命，但日積月累終會反撲——請記得解鎖並使用空氣洗滌器清除污染。",
+	["Measures the power flowing through its node. The node must have both an input and an output, otherwise, it will fill up and show no flow."] =
+		"測量通過接點的即時電力流量。接點必須同時連接輸入與輸出，否則充滿後將顯示零流量。",
+	["Just like the Power Rate Calculator 1, but supports higher flow rates before maxing out."] =
+		"與電力流量計 1 相同，但支援更高的流量上限。",
+	["The final power rate calculator. Operates only in high voltage and has an in-built breaker."] =
+		"終極版電力流量計，僅適用於高壓系統，並內建斷路器功能。",
+	["Unlocks the Precision Assembler allowing for Production of Microchips and the resources required."] =
+		"解鎖「精密組裝機」，用於生產微晶片及其相關關鍵材料。",
+	["Bonk! Allows you to process ingots into plates."] =
+		"咚！將金屬錠壓製成金屬板材。",
+	["Does everything a normal press can do, just faster!"] =
+		"一般壓板機能做的它全都會，而且更快！",
+	["Allows you to wash sediment from ores and materials. Most notably used in Gold Refining."] =
+		"沖洗礦石與原料中的雜質沉積物，最常用於黃金精煉製程。",
+	["Unlocks the Quarry, which extracts large quantities of soil, sand, or limestone. Useful for concrete and brick manufacturing, and later on, gold production."] =
+		"解鎖「採石場」，大量開採土壤、沙子或石灰岩，用於製造混凝土與磚塊，後期也是黃金產線的重要來源。",
+	["Allows you to store nuclear waste and other byproducts (or any material, like residue) underground. Requires Lead Ingots and Concrete Blocks to operate."] =
+		"將核廢料與其他副產物（或殘渣等任何材料）封存於地底，運作需消耗鉛錠與混凝土塊。",
+	["Unlocks the first Research Station. Each station tier has a limit to its effective research rate (known as the 'cap'). The more stations you place, the higher the overall limit."] =
+		"解鎖第一代研究站。每一階研究站都有其有效研究上限（軟上限），放置越多台研究站，整體上限就越高。",
+	["Produces more output and has a higher research capacity than Research Station 1.\nConsumes 0.5 units per second of any solid item, generating research points based on that item's RP multiplier (value), which can be found in the recipe book under the item's entry."] =
+		"產出更快且研究上限高於研究站 1。\n每秒消耗 0.5 個任意固體物品，並依該物品的 RP 倍率（研究值，見配方書）產生研究點。",
+	["Requires two input items to operate instead of one, consuming 0.1 units per second from each input. Both the item's monetary value and research value are considered — research value affects research speed, while monetary value determines the research efficiency threshold (also known as the RP soft cap)."] =
+		"需同時輸入兩種物品（而非單一物品），每個入口每秒消耗 0.1 個。會同時考量物品售價與研究值——研究值決定研究速度，售價則決定研究效率門檻（RP 軟上限）。",
+	["Works together with Research Station 3 to form a combined structure. Consumes a large amount of power but raises the research efficiency threshold (RP soft cap) beyond that of Research Station 3. Can also use logic to boost the cap even further."] =
+		"與研究站 3 緊鄰組合成複合結構。耗電量龐大，但能把研究效率門檻（RP 軟上限）推升至遠超研究站 3，並可搭配邏輯電路進一步拉高上限。",
+	["Allows you to process metal plates further. Copper Plates can be turned into Copper Wires, and Iron Plates can be turned into Iron Coils."] =
+		"進一步滾壓加工金屬板：銅板可軋製成銅線，鐵板可製成鐵線圈。",
+	["Does everything a normal roller can do, just faster!"] =
+		"一般滾壓機能做的它全都會，而且更快！",
+	["A small, quickly outclassed battery capable of storing 1 MMF (1,000,000 MF)."] =
+		"很快就會被淘汰的小型生鏽電池，容量為 1 MMF（1,000,000 MF）。",
+	["Unlocks the Satellite Dish and Satellite Dish Controller. The controller consumes 0.5 L/s of any liquid and requires a certain number of satellite dishes (based on the liquid's research value) to provide a research speed bonus."] =
+		"解鎖「衛星天線」與「衛星天線控制器」。控制器每秒消耗 0.5 L 任意液體，並依液體研究值搭配對應數量的衛星天線，為研究站提供研究速度加成。",
+	["Unlocks the Sawmill, which processes Oak Logs into Planks through three stages of cutting. Planks sell for more than Oak Logs and can also be used to produce chairs."] =
+		"解鎖「鋸木廠」，經三階段切割將橡木原木加工為木板。木板售價高於原木，亦可用來製造椅子。",
+	["Uses high-tech nonsense to convert air pollution into a completely useless byproduct called Residue. Cleans -3.24%/h when supplied with water."] =
+		"運用高科技黑箱原理，將空氣污染轉化為毫無用處的副產物「殘渣」。供水運作時每小時可清除 -3.24% 污染。",
+	["A cheap fluid silo for storing a small amount of extra fluid. Quickly outclassed by larger silos. Stores 500L."] =
+		"便宜的小型流體儲槽，很快會被大型儲槽取代。容量 500 L。",
+	["A cheap item silo for storing a small amount of extra items. Quickly outclassed by larger silos. Stores 250U."] =
+		"便宜的小型物品儲倉，很快會被大型儲倉取代。容量 250 個。",
+	["Forget Solar Panel 3! We're bringing solar energy back to the table with this one. Comes with a prebuilt HMVT pole."] =
+		"忘掉太陽能板 3 吧！這座太陽能農場讓太陽能重返榮耀，還直接內建一座 HMVT 電力塔。",
+	["This is how it all started. You bought a rusty old solar panel from a shady store for $80 to power your coal drills. In today's economy, paying $80 for this would be a scam!"] =
+		"一切的起點。你從一家可疑小店花 $80 買了這塊生鏽老太陽能板來替煤礦鑽機供電——以現在的物價花 $80 買這玩意根本是詐騙！",
+	["A tier 2 solar panel! Naturally produces more power than its tier 1 counterpart."] =
+		"二階太陽能板！發電量自然比一階版本高出不少。",
+	["A tier 3 solar panel! Is it really worth the research cost? Probably not. Go invest in diesel or something instead."] =
+		"三階太陽能板！真的值這個研究點嗎？大概不值，不如去投資柴油發電吧。",
+	["Unlocks the Blast Furnace, which allows you to produce Steel. The Blast Furnace is quite versatile, serving as a key component in many other recipes."] =
+		"解鎖「高爐」以生產鋼材。高爐用途廣泛，是許多進階配方中的核心設備。",
+	["Your trusty old truck depot. Why are you reading this anyway? You already have it unlocked, go sell some coal or something!"] =
+		"你最可靠的老牌卡車貨站。話說你幹嘛在看這段說明？這東西早就解鎖了，快去賣點煤吧！",
+	["Allows you to squeeze a bit more power out of your Coal Generator's excess steam. Not very useful elsewhere and quickly outclassed by its bigger brother, the Large Turbine."] =
+		"可壓榨燃煤發電機多餘的蒸氣多發一點電。其他場合用處不大，很快就會被老大哥「大型渦輪機」取代。",
+	["The most basic research out there, the game wouldn't exist without this!"] =
+		"最基礎的起始科技——沒有它這遊戲就玩不下去啦！",
+	["Allows precise control over liquid and item flow. Can redirect specific percentages of any given flow to another direction."] =
+		"精準控制液體與物品流量，可依指定百分比將物流分導至另一方向。",
+	["Improved transport capacity with 85 units per trip. Trips take longer, but it offers far greater selling capability overall."] =
+		"運載量提升至單趟 85 件。雖然往返耗時較長，但整體出貨與變現能力大幅提升。",
+	["Allows you to bottle some liquids into plastic bottles which can then be used for selling."] =
+		"將部分液體裝入塑膠瓶中以供出售。",
+	["Allows you to filter water and other fluids, such as Refined Diesel for Machine Oil. Make sure to check the recipes!"] =
+		"過濾水與其他流體（例如將精煉柴油過濾製成機油），記得查閱配方書！",
+	["The first-tier water pump. Produces 1.35 L/s of water when powered. Water has many applications."] =
+		"一階水泵。通電後每秒產出 1.35 L 水，水在工業中有極為廣泛的用途。",
+	["The faster and cooler upgrade of the Water Pump 1! Pumps up to 6L of water per second."] =
+		"更快更帥的水泵 1 升級版！每秒最高可抽水 6 L。",
+	["Produces power even at night! Just remember, wind can be a bit unpredictable."] =
+		"夜晚也能持續發電！只是別忘了風速有時相當難以預測。",
+	["A significant upgrade compared to Wind Turbine 1! At least it isn't rusty anymore."] =
+		"相較風力發電機 1 的大幅升級！至少不再全身生鏽了。",
+	["A pretty big upgrade from Wind Turbine 2. Other power sources are probably still more efficient, but this makes for a great lazy man's power source and can help kick-start larger power plants."] =
+		"風力發電機 2 的大型強化版。雖然其他發電方式通常更有效率，但這台是極佳的懶人無腦電源，也很適合用來協助大型電廠黑啟動。",
+}
+
 -- 前綴型長說明（處理極長且含活動字樣的說明）
 local PREFIX_DESC_RULES = {
 	{
@@ -681,6 +996,10 @@ for k, v in pairs(DETAILED_DESC_ZH) do
 	registerExact(k, v)
 end
 
+for k, v in pairs(RESEARCH_DESC_ZH) do
+	registerExact(k, v)
+end
+
 -- 查詢物品或機器名稱（供動態樣板內嵌翻譯使用）
 local function translateEntityName(name)
 	local clean = trim(name)
@@ -692,6 +1011,15 @@ end
 -- ═══════════════════════════════════════════════════════════════
 
 local function translateDynamic(rawText)
+	-- 若整段文字被 <stroke>...</stroke> 包覆（如研究樹描述），先剝離再翻譯並保留外框標籤
+	local strokeInner = type(rawText) == "string" and rawText:match("^%s*<stroke>(.*)</stroke>%s*$")
+	if strokeInner then
+		local innerZh = translateDynamic(strokeInner)
+		if innerZh then
+			return "<stroke>" .. innerZh .. "</stroke>"
+		end
+	end
+
 	local norm = normalizeLookupKey(rawText)
 	if norm == "" then
 		return nil
@@ -708,6 +1036,35 @@ local function translateDynamic(rawText)
 		if norm:sub(1, #rule.prefix) == rule.prefix then
 			return rule.zh
 		end
+	end
+
+	-- 2.5) 研究介面動態狀態提示（Missing RP / 前置科技 / 缺少已售物品）
+	local missingRp = norm:match("^Missing%s+(.+)RP$")
+	if missingRp then
+		return "尚缺 " .. trim(missingRp) .. " RP"
+	end
+
+	local missingRes = norm:match("^Research missing:%s*(.+)$")
+	if missingRes then
+		local parts = {}
+		for token in missingRes:gmatch("[^,]+") do
+			table.insert(parts, translateEntityName(token))
+		end
+		return "缺少前置研究：" .. table.concat(parts, "、")
+	end
+
+	local missingSold = norm:match("^Missing Sold Items:%s*(.+)$")
+	if missingSold then
+		local parts = {}
+		for token in missingSold:gmatch("[^,]+") do
+			local itemNm, prog = trim(token):match("^(.-)%s+(%d+/%d+)$")
+			if itemNm and prog then
+				table.insert(parts, translateEntityName(itemNm) .. " " .. prog)
+			else
+				table.insert(parts, translateEntityName(token))
+			end
+		end
+		return "缺少已售物品：" .. table.concat(parts, "、")
 	end
 
 	-- 3) WorldStats 動態統計樣板

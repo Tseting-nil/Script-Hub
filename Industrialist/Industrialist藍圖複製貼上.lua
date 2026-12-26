@@ -46,8 +46,11 @@ local Config = {
     PlacementDelay   = 0.1,    -- 每次放置間隔（秒）
     PreviewWait      = 0.5,    -- 等待選取標示出現（秒）
     GridSize         = 0,      -- 0=OFF, 2, 4
-    GhostHeight      = 3.5,    -- 幽靈方塊高度
-    GhostTransparency = 0.55,
+    PreviewMode      = "base", -- "base"=僅顯示地面底座（過濾風機葉片／高塔，方便定位） | "full"=完整外框
+    BasePreviewHeight = 0.65,  -- 底座定位模式方塊高度
+    BasePreviewInset  = 0.08,  -- 相鄰底座留縫，方便辨識每一台邊界
+    GhostHeight      = 3.5,    -- 完整模式幽靈方塊最小高度
+    GhostTransparency = 0.72,
     SaveFolder       = "Industrialist_Blueprints",
     RestoreConnections = true,
     RestorePipeConnections = true,  -- 先檢查既有連線；未連線時才呼叫 PipeBind
@@ -70,6 +73,7 @@ local State = {
     previewPos   = Vector3.zero,
     ghostFolder  = nil,        -- 幽靈零件容器
     ghosts       = {},         -- 幽靈 Part 列表
+    anchorParts  = {},         -- 定位中心點標記零件
 }
 
 local Connections = {} -- 儲存所有 RBXScriptConnection 以便統一清理
@@ -668,52 +672,113 @@ function Previewer.createGhostFolder()
     return folder
 end
 
+-- 計算單一元件在「底座定位模式」下的精準地面佔地尺寸與相對 CFrame（自動過濾風機葉片、電塔橫擔等空中模型）
+local function getBaseFootprint(template, entry)
+    if template then
+        local base = template:FindFirstChild("Base")
+        if base and base:IsA("BasePart") then
+            local relCF = template:GetPivot():ToObjectSpace(base.CFrame)
+            local h = Config.BasePreviewHeight
+            local inset = Config.BasePreviewInset
+            local sx = math.max(0.5, base.Size.X - inset)
+            local sz = math.max(0.5, base.Size.Z - inset)
+            -- 保留底座精準的水平偏移與朝向，高度統一壓低貼近地面以消除俯視透視誤差
+            local _, ry, _ = relCF:ToOrientation()
+            local flatCF = CFrame.new(relCF.Position.X, h / 2, relCF.Position.Z) * CFrame.Angles(0, ry, 0)
+            return Vector3.new(sx, h, sz), flatCF
+        end
+    end
+    local baseSize = getTemplateBaseSize(template)
+    local h = Config.BasePreviewHeight
+    local boundsCF = entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
+    local _, ry, _ = boundsCF:ToOrientation()
+    local flatCF = CFrame.new(boundsCF.Position.X, h / 2, boundsCF.Position.Z) * CFrame.Angles(0, ry, 0)
+    return Vector3.new(math.max(0.5, baseSize.X - Config.BasePreviewInset), h, math.max(0.5, baseSize.Z - Config.BasePreviewInset)), flatCF
+end
+
 function Previewer.createGhosts(blueprint)
     local folder = Previewer.createGhostFolder()
     State.ghosts = {}
+    State.anchorParts = {}
+
+    local useBaseMode = (Config.PreviewMode == "base")
 
     for i, entry in blueprint.entries do
         local template = findTemplate(entry.category, entry.name)
-        local baseSize = getTemplateBaseSize(template)
-        local boundsSize = entry.boundsSize and Vector3.new(table.unpack(entry.boundsSize)) or baseSize
-        local h = math.max(boundsSize.Y, Config.GhostHeight)
-        local boundsCF = entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
-        if entry.boundsCF and h > boundsSize.Y then
-            -- GhostHeight 只增加可視高度，底部仍要貼在原本 footprint 的底面。
-            boundsCF = boundsCF + Vector3.new(0, (h - boundsSize.Y) / 2, 0)
+        local ghostSize, ghostRelCF
+
+        if useBaseMode then
+            ghostSize, ghostRelCF = getBaseFootprint(template, entry)
+        else
+            local baseSize = getTemplateBaseSize(template)
+            local boundsSize = entry.boundsSize and Vector3.new(table.unpack(entry.boundsSize)) or baseSize
+            local h = math.max(boundsSize.Y, Config.GhostHeight)
+            local boundsCF = entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
+            if entry.boundsCF and h > boundsSize.Y then
+                -- GhostHeight 只增加可視高度，底部仍要貼在原本 footprint 的底面。
+                boundsCF = boundsCF + Vector3.new(0, (h - boundsSize.Y) / 2, 0)
+            end
+            ghostSize = Vector3.new(boundsSize.X, h, boundsSize.Z)
+            ghostRelCF = boundsCF
         end
+
+        local isPipe = (entry.category == "Pipes")
+        local fillColor = isPipe and Color3.fromRGB(70, 185, 240) or Color3.fromRGB(65, 205, 130)
+        local lineColor = isPipe and Color3.fromRGB(115, 225, 255) or Color3.fromRGB(100, 255, 165)
 
         local part = new("Part", {
             Name           = "Ghost_" .. i,
-            Size           = Vector3.new(boundsSize.X, h, boundsSize.Z),
+            Size           = ghostSize,
             Anchored       = true,
             CanCollide     = false,
             CanQuery       = false,
             CanTouch       = false,
-            Material       = Enum.Material.Neon,
+            Material       = Enum.Material.SmoothPlastic,
             Transparency   = Config.GhostTransparency,
-            Color          = Color3.fromRGB(70, 200, 130),
+            Color          = fillColor,
             CastShadow     = false,
             Parent         = folder,
         })
 
         new("SelectionBox", {
             Adornee        = part,
-            LineThickness  = 0.025,
-            Color3         = Color3.fromRGB(100, 255, 160),
-            Transparency   = 0.3,
-            SurfaceColor3  = Color3.fromRGB(70, 200, 130),
-            SurfaceTransparency = 0.85,
+            LineThickness  = useBaseMode and 0.055 or 0.03,
+            Color3         = lineColor,
+            Transparency   = 0.15,
+            SurfaceColor3  = fillColor,
+            SurfaceTransparency = 0.88,
             Parent         = part,
         })
 
         table.insert(State.ghosts, {
             part = part,
             relativeCF = deserializeCF(entry.cf),
-            boundsCF = boundsCF,
+            boundsCF = ghostRelCF,
             entry = entry,
         })
     end
+
+    -- 醒目的金色定位中心十字準星 + 垂直標記柱（方便俯視精準對齊格線）
+    local anchorColor = Color3.fromRGB(255, 215, 65)
+    local function makeMarker(name, size, offset)
+        local p = new("Part", {
+            Name         = name,
+            Size         = size,
+            Anchored     = true,
+            CanCollide   = false,
+            CanQuery     = false,
+            CanTouch     = false,
+            Material     = Enum.Material.Neon,
+            Transparency = 0.2,
+            Color        = anchorColor,
+            CastShadow   = false,
+            Parent       = folder,
+        })
+        table.insert(State.anchorParts, { part = p, offset = offset })
+    end
+    makeMarker("AnchorCrossX", Vector3.new(4.5, 0.18, 0.28), Vector3.new(0, 0.8, 0))
+    makeMarker("AnchorCrossZ", Vector3.new(0.28, 0.18, 4.5), Vector3.new(0, 0.8, 0))
+    makeMarker("AnchorPin",    Vector3.new(0.25, 5.0, 0.25), Vector3.new(0, 3.3, 0))
 end
 
 function Previewer.getMouseWorldPos()
@@ -780,9 +845,14 @@ function Previewer.updatePositions()
 
     for _, ghost in State.ghosts do
         local worldCF = baseCF * rotCF * ghost.relativeCF
-        -- 用捕獲時的 bounding-box 相對 CFrame，確保模型的 footprint、偏移
-        -- 和旋轉與紅色 SelectionBox 使用同一個基準。
+        -- 用底座或包圍盒相對 CFrame，確保模型的 footprint、偏移與旋轉精準對齊
         ghost.part.CFrame = worldCF * ghost.boundsCF
+    end
+
+    -- 更新金色定位中心點標記位置
+    local centerWorldPos = anchorPos + rotatedCenterOffset
+    for _, marker in State.anchorParts do
+        marker.part.CFrame = CFrame.new(centerWorldPos + marker.offset)
     end
 end
 
@@ -809,10 +879,21 @@ end
 function Previewer.stop()
     State.previewing = false
     State.ghosts = {}
+    State.anchorParts = {}
     if State.ghostFolder then
         pcall(function() State.ghostFolder:Destroy() end)
         State.ghostFolder = nil
     end
+end
+
+function Previewer.togglePreviewMode()
+    Config.PreviewMode = (Config.PreviewMode == "base") and "full" or "base"
+    local label = Config.PreviewMode == "base" and "底座定位（過濾葉片）" or "完整外框"
+    if State.previewing and State.blueprint then
+        Previewer.createGhosts(State.blueprint)
+        Previewer.updatePositions()
+    end
+    showToast("👁️ 預覽模式: " .. label, Color3.fromRGB(70, 140, 230), 2)
 end
 
 function Previewer.rotate()
@@ -1175,7 +1256,7 @@ function UI.create()
     -- ── 主面板 ──
     mainPanel = new("Frame", {
         Name                   = "MainPanel",
-        Size                   = UDim2.new(0, 215, 0, 490),
+        Size                   = UDim2.new(0, 215, 0, 524),
         Position               = UDim2.new(1, -225, 0, 80),
         BackgroundColor3       = Theme.panel,
         BackgroundTransparency = 0.05,
@@ -1250,7 +1331,7 @@ function UI.create()
         minimizeBtn.Text = minimized and "+" or "—"
         mainPanel.Size = minimized
             and UDim2.new(0, 215, 0, 34)
-            or  UDim2.new(0, 215, 0, 490)
+            or  UDim2.new(0, 215, 0, 524)
     end)
 
     -- ═══ 操作按鈕 ═══
@@ -1258,9 +1339,10 @@ function UI.create()
     local pasteBtn  = createButton("📌  Paste / Build", contentFrame);    pasteBtn.LayoutOrder = 2
     rotateBtn       = createButton("🔄  Rotate 90° (0°)", contentFrame);  rotateBtn.LayoutOrder = 3
     gridBtn         = createButton("📐  Grid: OFF", contentFrame);        gridBtn.LayoutOrder = 4
-    local cancelBtn = createButton("❌  Cancel Preview", contentFrame);   cancelBtn.LayoutOrder = 5
+    local previewModeBtn = createButton("👁️  預覽: 底座定位", contentFrame); previewModeBtn.LayoutOrder = 5
+    local cancelBtn = createButton("❌  Cancel Preview", contentFrame);   cancelBtn.LayoutOrder = 6
     local stopBtn   = createButton("⛔  Stop Build", contentFrame, Color3.fromRGB(60, 30, 30))
-    stopBtn.LayoutOrder = 6
+    stopBtn.LayoutOrder = 7
 
     local sep1 = createSeparator(contentFrame); sep1.LayoutOrder = 10
 
@@ -1462,6 +1544,10 @@ function UI.create()
 
     rotateBtn.MouseButton1Click:Connect(function() Previewer.rotate(); updateRotateBtn() end)
     gridBtn.MouseButton1Click:Connect(function() Previewer.cycleGrid(); updateGridBtn() end)
+    previewModeBtn.MouseButton1Click:Connect(function()
+        Previewer.togglePreviewMode()
+        previewModeBtn.Text = Config.PreviewMode == "base" and "👁️  預覽: 底座定位" or "👁️  預覽: 完整外框"
+    end)
 
     cancelBtn.MouseButton1Click:Connect(function()
         Previewer.stop(); State.rotation = 0; updateRotateBtn(); updateStatus("✅ 準備就緒")

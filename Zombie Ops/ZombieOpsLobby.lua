@@ -196,6 +196,12 @@ local i18n = {
         FarmCancelled = "[Gauntlet] 使用者取消，已關閉無盡模式掛機（回大廳不再自動開局）",
         SecAutomation = "自動化", AutoMode = "回大廳自動開局", AutoOff = "關閉",
         AutoGauntlet = "無盡模式 (THE GAUNTLET)", AutoRaid = "突襲 (RAID)", AutoConquest = "征服模式 (CONQUEST)",
+        AutoDescent = "下潛模式 (THE DESCENT)", DescentMode = "下潛開局方式", DescentSolo = "單人 (PLAY SOLO)", DescentQueue = "多人 (PLAY WITH OTHER PLAYERS)",
+        DescentStart = "起始樓層", DescentStartAuto = "自動（最高檢查點）", DescentStartFloor = "第 %d 層", DescentLockedTag = " (未解鎖)",
+        DescentFloor = "目標樓層",
+        DescentDlgTitle = "Z日行動 下潛掛機", DescentDlgDesc = "即將自動開始 THE DESCENT\n%s · 從第 %d 層開始，通過第 %d 層後離開",
+        DescentCancelled = "[Descent] 使用者取消，已關閉下潛掛機（回大廳不再自動開局）",
+        DescentClosed = "[Descent] 下潛模式目前沒有開放，已攔截開局",
         RaidKind = "突襲種類", RaidDaily = "每日突襲 (DAILY RAID)", RaidHoliday = "節日突襲 (HOLIDAY RAID)", RaidClosedTag = " (未開放)",
         RaidNotOpen = "[Raid] 節日突襲目前沒有開放，已攔截開局；請改選每日突襲",
         RaidLevel = "突襲難度", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (需等級 15)",
@@ -260,6 +266,12 @@ local i18n = {
         FarmCancelled = "[Gauntlet] Cancelled by user, Gauntlet farm turned off (no auto start in the lobby)",
         SecAutomation = "Automation", AutoMode = "Auto start when back in the lobby", AutoOff = "Off",
         AutoGauntlet = "Endless (THE GAUNTLET)", AutoRaid = "Raid (RAID)", AutoConquest = "Conquest (CONQUEST)",
+        AutoDescent = "Descent (THE DESCENT)", DescentMode = "Descent start via", DescentSolo = "Solo (PLAY SOLO)", DescentQueue = "Multiplayer (PLAY WITH OTHER PLAYERS)",
+        DescentStart = "Start floor", DescentStartAuto = "Auto (highest checkpoint)", DescentStartFloor = "Floor %d", DescentLockedTag = " (Locked)",
+        DescentFloor = "Target floor",
+        DescentDlgTitle = "Zombie Ops Descent Farm", DescentDlgDesc = "THE DESCENT is about to start\n%s · from floor %d, leave after floor %d",
+        DescentCancelled = "[Descent] Cancelled by user, Descent farm turned off (no auto start in the lobby)",
+        DescentClosed = "[Descent] THE DESCENT is not open right now, start blocked",
         RaidKind = "Raid type", RaidDaily = "Daily raid (DAILY RAID)", RaidHoliday = "Holiday raid (HOLIDAY RAID)", RaidClosedTag = " (closed)",
         RaidNotOpen = "[Raid] No holiday raid is open right now, join blocked; pick the daily raid instead",
         RaidLevel = "Raid difficulty", RaidNightmare = "NIGHTMARE", RaidExtinction = "EXTINCTION (level 15)",
@@ -552,13 +564,13 @@ end
 -- 基準雜湊由 FPSGame/user-scripts/ZombieOps/ZombieOps_Dump.luau 產生，人工審查確認安全後填入 BASELINE_HASHES
 -- @@GAMECHECK_BASELINE_BEGIN
 local EXPECTED_PLACE_ID = 137591092988284
-local EXPECTED_PLACE_VERSION = 103
+local EXPECTED_PLACE_VERSION = 105
 local BASELINE_HASHES = {
     Gym          = "102689:c9be55d3",
     VirtualInput = "1941:692e903b",
     Strength     = "24040:7b33eff3",
-    Robux        = "28356:4e2dc1db",
-    Missions     = "29644:a51f4ddd",
+    Robux        = "30082:fb6d8cc8",
+    Missions     = "29647:5638b65a",
     Loot         = "7309:ca5f8e60",
     Rewards      = "7241:9d704ac4",
     Implants     = "24643:6a372fd4",
@@ -566,7 +578,7 @@ local BASELINE_HASHES = {
 }
 -- @@GAMECHECK_BASELINE_END
 
-local ZOL_UPDATE_DATE = "2026/12/26"
+local ZOL_UPDATE_DATE = "2026/12/27"
 local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
 local function readSkipGate()
     local ok, data = pcall(function()
@@ -868,7 +880,9 @@ getgenv().ZOLConfig = {
     RaidFarm = false, RaidLevel = 3, RaidKind = "Daily",   -- RaidKind："Daily" 每日 / "Holiday" 節日
     -- 征服模式（大廳入口）：Map = "Auto" 或地圖名，Level = 3 / 4
     ConquestFarm = false, ConquestMap = "Auto", ConquestLevel = 3,
-    -- 總開關 + 模式；GauntletFarm / RaidFarm / ConquestFarm 由兩者推導
+    -- THE DESCENT：DescentStart 0 = 最高檢查點，其他 = 指定樓層
+    DescentFarm = false, DescentMode = "Solo", DescentStart = 0, DescentFloor = 50,
+    -- 總開關 + 模式；GauntletFarm / RaidFarm / ConquestFarm / DescentFarm 由兩者推導
     AutoEnabled = false, AutoMode = "Off",
     -- 植入物：賣出不可復原，全部預設關閉
     ImplantAutoSell = false, ImplantAutoLock = false, ImplantAutoOpen = false,
@@ -891,6 +905,7 @@ local autoSaveAutomation = nil
 -- 自動化欄位存在 automation.json，lobby.json 不存不讀
 local FARM_KEYS = { GauntletFarm = true, GauntletMode = true, GauntletWave = true, GauntletStartDelay = true,
     RaidFarm = true, RaidLevel = true, RaidKind = true, ConquestFarm = true, ConquestMap = true, ConquestLevel = true,
+    DescentFarm = true, DescentMode = true, DescentStart = true, DescentFloor = true,
     AutoEnabled = true, AutoMode = true }
 
 local function encodeConfig()
@@ -1075,7 +1090,54 @@ pcall(function()
     TRIALS_KEY = (type(st) == "table" and st.Trials == true and "Stadium") or named or any
 end)
 
--- automation.json：{ [UserId] = { Enabled, Mode, StartDelay, Gauntlet = {...}, Raid = {...} } }
+-- THE DESCENT：Play:FireServer("Solo"/"Queue", "Tower", 1, 起始樓層)；起始樓層 nil = 伺服器用最高檢查點。
+-- 檢查點每 5 層一個，算法同遊戲 TowerPage（TowerBest = 最佳樓層、TowerFrom = 伺服器指定的續玩樓層）
+local Descent = { KEY = "Tower", max = 50, check = 5, busyUntil = 0 }
+pcall(function()
+    local T = require(RS.Shared.Config.Tower)
+    if type(T) == "table" then
+        if type(T.Open) == "number" and T.Open >= 5 then Descent.max = T.Open end
+        if type(T.Check) == "number" and T.Check >= 1 then Descent.check = T.Check end
+    end
+end)
+
+function Descent.mode()
+    return cfg.DescentMode == "Queue" and "Queue" or "Solo"
+end
+
+function Descent.target()
+    local v: number = tonumber(cfg.DescentFloor) or 50
+    return math.clamp(math.floor(v + 0.5), 1, Descent.max)
+end
+
+function Descent.checkpoint(floor: number)
+    return math.max(1, floor - floor % Descent.check)
+end
+
+function Descent.isOpen()
+    local m = type(MissionsCfg) == "table" and MissionsCfg[Descent.KEY]
+    return type(m) == "table" and not m.Off and m.Live ~= false
+        and (tonumber(m.Opens) or 0) <= workspace:GetServerTimeNow()
+end
+
+-- 已解鎖的最高檢查點, 是否已通過全部樓層
+function Descent.limit(): (number, boolean)
+    local best: number = tonumber(LP:GetAttribute("TowerBest")) or 0
+    local from = tonumber(LP:GetAttribute("TowerFrom"))
+    local nextFloor = from and math.clamp(from, 1, best + 1) or best + 1
+    return Descent.checkpoint(math.min(nextFloor, Descent.max)), best >= Descent.max
+end
+
+-- 實際起始樓層, 要送給伺服器的參數；不超過已解鎖檢查點，也不超過目標樓層
+function Descent.start(): (number, number?)
+    local limit, finished = Descent.limit()
+    local want: number = tonumber(cfg.DescentStart) or 0
+    local floor = math.min(want > 0 and Descent.checkpoint(want) or limit, limit, Descent.checkpoint(Descent.target()))
+    if floor == limit and not finished then return floor, nil end
+    return floor, floor
+end
+
+-- automation.json：{ [UserId] = { Enabled, Mode, StartDelay, Gauntlet = {...}, Raid = {...}, Conquest = {...}, Descent = {...} } }
 local FARM_UID = tostring(LP.UserId)
 
 local function readAutoAll()
@@ -1088,7 +1150,7 @@ end
 
 local function autoModeOf()
     local m = cfg.AutoMode
-    return (m == "Gauntlet" or m == "Raid" or m == "Conquest") and m or "Off"
+    return (m == "Gauntlet" or m == "Raid" or m == "Conquest" or m == "Descent") and m or "Off"
 end
 
 -- 由「總開關 + 模式」推導實際生效的掛機旗標
@@ -1098,6 +1160,7 @@ local function applyAutoFlags()
     cfg.GauntletFarm = on and m == "Gauntlet"
     cfg.RaidFarm = on and m == "Raid"
     cfg.ConquestFarm = on and m == "Conquest"
+    cfg.DescentFarm = on and m == "Descent"
 end
 
 -- 寫入自己這筆（其他帳號的紀錄保留）；回傳是否成功
@@ -1120,6 +1183,11 @@ local function saveAutomation()
     cq.Map = type(cfg.ConquestMap) == "string" and cfg.ConquestMap or "Auto"
     cq.Level = conquestLevel()
     rec.Conquest = cq
+    local ds = type(rec.Descent) == "table" and rec.Descent or {}
+    ds.Mode = Descent.mode()
+    ds.Start = tonumber(cfg.DescentStart) or 0
+    ds.Floor = Descent.target()
+    rec.Descent = ds
     all[FARM_UID] = rec
     local okJ, json = pcall(HttpService.JSONEncode, HttpService, all)
     if not okJ then return false end
@@ -1136,7 +1204,7 @@ local function loadAutomation()
     local rec = readAutoAll()[FARM_UID]
     if type(rec) ~= "table" then return end
     local mode = rec.Mode
-    cfg.AutoMode = (mode == "Gauntlet" or mode == "Raid" or mode == "Conquest") and mode or "Off"
+    cfg.AutoMode = (mode == "Gauntlet" or mode == "Raid" or mode == "Conquest" or mode == "Descent") and mode or "Off"
     -- 舊紀錄沒有 Enabled：選了模式就視為開啟
     if rec.Enabled ~= nil then cfg.AutoEnabled = rec.Enabled == true else cfg.AutoEnabled = cfg.AutoMode ~= "Off" end
     if tonumber(rec.StartDelay) then cfg.GauntletStartDelay = math.clamp(tonumber(rec.StartDelay) :: number, 3, 60) end
@@ -1155,12 +1223,18 @@ local function loadAutomation()
         if type(cq.Map) == "string" and cq.Map ~= "" then cfg.ConquestMap = cq.Map end
         if tonumber(cq.Level) then cfg.ConquestLevel = tonumber(cq.Level) == 4 and 4 or 3 end
     end
+    local ds = rec.Descent
+    if type(ds) == "table" then
+        if ds.Mode == "Queue" or ds.Mode == "Solo" then cfg.DescentMode = ds.Mode end
+        if tonumber(ds.Start) then cfg.DescentStart = tonumber(ds.Start) :: number end
+        if tonumber(ds.Floor) then cfg.DescentFloor = tonumber(ds.Floor) :: number end
+    end
 end
 pcall(loadAutomation)
 applyAutoFlags()
 
 local function autoStateSig()
-    return string.format("%s|%s|%d|%s|%d|%d|%s|%s|%d",
+    return string.format("%s|%s|%d|%s|%d|%d|%s|%s|%d|%s|%d|%d",
         tostring(cfg.AutoEnabled == true), autoModeOf(),
         math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),
         cfg.GauntletMode == "Queue" and "Queue" or "Solo",
@@ -1168,7 +1242,8 @@ local function autoStateSig()
         raidLevel(),
         raidKind(),
         tostring(cfg.ConquestMap or "Auto"),
-        conquestLevel())
+        conquestLevel(),
+        Descent.mode(), tonumber(cfg.DescentStart) or 0, Descent.target())
 end
 local lastSavedAutoSig = autoStateSig()
 autoSaveAutomation = function(force)
@@ -1194,6 +1269,7 @@ local function showFarmConfirm(seconds)
     local curAuto = autoModeOf()
     local isRaid = curAuto == "Raid"
     local isConquest = curAuto == "Conquest"
+    local isDescent = curAuto == "Descent"
     local image = "rbxassetid://0"
     pcall(function()
         image = Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -1243,7 +1319,7 @@ local function showFarmConfirm(seconds)
     local title = Instance.new("TextLabel")
     title.Size = UDim2.fromScale(1, 1)
     title.BackgroundTransparency = 1
-    title.Text = isConquest and t("ConquestDlgTitle") or (isRaid and t("RaidDlgTitle") or t("FarmDlgTitle"))
+    title.Text = isDescent and t("DescentDlgTitle") or isConquest and t("ConquestDlgTitle") or (isRaid and t("RaidDlgTitle") or t("FarmDlgTitle"))
     title.TextColor3 = Color3.new(1, 1, 1)
     title.Font = Enum.Font.GothamBold
     title.TextSize = 16
@@ -1266,7 +1342,9 @@ local function showFarmConfirm(seconds)
     desc.Position = UDim2.new(0.5, 0, 0, 158)
     desc.AnchorPoint = Vector2.new(0.5, 0)
     desc.BackgroundTransparency = 1
-    if isConquest then
+    if isDescent then
+        desc.Text = string.format(t("DescentDlgDesc"), t(Descent.mode() == "Queue" and "DescentQueue" or "DescentSolo"), (Descent.start()), Descent.target())
+    elseif isConquest then
         desc.Text = string.format(t("ConquestDlgDesc"), tostring(pickConquestMap()), conquestLevel() == 4 and "EXTINCTION" or "NIGHTMARE")
     elseif isRaid then
         local _, holidayName = holidayRaid()
@@ -1361,7 +1439,7 @@ local function startFarmThread()
                 -- 回到大廳：直接讀 automation.json 判斷要不要自動開局（不看介面狀態）
                 farmTries, farmSentAt = 0, 0
                 local rec = readAutoAll()[FARM_UID]
-                local fileOn = type(rec) == "table" and rec.Enabled == true and (rec.Mode == "Gauntlet" or rec.Mode == "Raid" or rec.Mode == "Conquest")
+                local fileOn = type(rec) == "table" and rec.Enabled == true and (rec.Mode == "Gauntlet" or rec.Mode == "Raid" or rec.Mode == "Conquest" or rec.Mode == "Descent")
                 if fileOn then
                     pcall(loadAutomation)
                     applyAutoFlags()
@@ -1389,7 +1467,8 @@ local function startFarmThread()
             local doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
             local doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
             local doCq = farmArmed and mode == "Conquest" and ConquestRemote ~= nil
-            if (doGt or doRaid or doCq) and farmTries < 5
+            local doDs = farmArmed and mode == "Descent" and PlayRemote ~= nil
+            if (doGt or doRaid or doCq or (doDs and os.clock() >= Descent.busyUntil)) and farmTries < 5
                 and (farmSentAt == 0 or os.clock() - farmSentAt >= 25) then
                 -- 節日突襲沒開放：不跳視窗也不改打別的，直接停下
                 if doRaid and raidKind() == "Holiday" and not holidayRaid() then
@@ -1397,7 +1476,12 @@ local function startFarmThread()
                     farmArmed, farmArmSource = false, nil
                     continue
                 end
-                local tag = doCq and "[Conquest]" or (doRaid and "[Raid]" or "[Gauntlet]")
+                if doDs and not Descent.isOpen() then
+                    dlog(t("DescentClosed"))
+                    farmArmed, farmArmSource = false, nil
+                    continue
+                end
+                local tag = doDs and "[Descent]" or doCq and "[Conquest]" or (doRaid and "[Raid]" or "[Gauntlet]")
                 if farmTries == 0 then
                     dlog(string.format("%s 跳出確認視窗，%d 秒後自動開局", tag, tonumber(cfg.GauntletStartDelay) or 10))
                     local okD, r = pcall(showFarmConfirm, tonumber(cfg.GauntletStartDelay) or 10)
@@ -1415,7 +1499,7 @@ local function startFarmThread()
                             saveAutomation()
                             if rebuildGUI then runOnUi(rebuildGUI) end
                         end
-                        dlog(t(doCq and "ConquestCancelled" or (doRaid and "RaidCancelled" or "FarmCancelled")))
+                        dlog(t(doDs and "DescentCancelled" or doCq and "ConquestCancelled" or (doRaid and "RaidCancelled" or "FarmCancelled")))
                         continue
                     elseif r ~= "confirm" then
                         continue
@@ -1426,11 +1510,17 @@ local function startFarmThread()
                 doGt = farmArmed and mode == "Gauntlet" and PlayRemote ~= nil and TRIALS_KEY ~= nil
                 doRaid = farmArmed and mode == "Raid" and RaidRemote ~= nil
                 doCq = farmArmed and mode == "Conquest" and ConquestRemote ~= nil
+                doDs = farmArmed and mode == "Descent" and PlayRemote ~= nil
                 farmStartNow = false
-                if not (doGt or doRaid or doCq) then continue end
+                if not (doGt or doRaid or doCq or doDs) then continue end
                 farmTries += 1
                 farmSentAt = os.clock()
-                if doCq then
+                if doDs then
+                    local dm = Descent.mode()
+                    local floor, arg = Descent.start()
+                    dlog(string.format("[Descent] 送出開局 %s 第 %d 層（第 %d 次）", dm, floor, farmTries))
+                    pcall(function() PlayRemote:FireServer(dm, Descent.KEY, 1, arg) end)
+                elseif doCq then
                     local mapName = pickConquestMap()
                     if not mapName then
                         dlog(t("ConquestNotOpen"))
@@ -1469,7 +1559,22 @@ runOnUi(startFarmThread)
 -- 開局狀態（Play 遠程 OnClientEvent）只記錄到日誌
 local playConn = nil
 if PlayRemote and PlayRemote:IsA("RemoteEvent") then
-    playConn = PlayRemote.OnClientEvent:Connect(function(kind, a, b)
+    playConn = PlayRemote.OnClientEvent:Connect(function(kind, a, b, _level, count, most, starts, floor)
+        if autoModeOf() == "Descent" then
+            -- ("Status", 狀態, 任務, 難度, 人數, 上限, 開始時間, 樓層)
+            if kind ~= "Status" then return end
+            dlog(string.format("[Descent] 開局回應：%s %s %s/%s 第 %s 層", tostring(a), tostring(b), tostring(count or "-"), tostring(most or "-"), tostring(floor or "-")))
+            if a == "Waiting" or a == "Finding" or a == "Joining" then
+                -- 配對中不重送；逾時時間同遊戲（開始時間 + 20 秒）
+                local left = type(starts) == "number" and math.max(0, starts - workspace:GetServerTimeNow()) or 0
+                Descent.busyUntil = os.clock() + left + 20
+            else
+                Descent.busyUntil = 0
+                -- Failed 讓開局執行緒重試；其餘（取消、未解鎖、關閉、已到底）重送也沒用，停下
+                if a ~= "Failed" then farmArmed, farmArmSource = false, nil end
+            end
+            return
+        end
         if autoModeOf() ~= "Gauntlet" then return end
         dlog(string.format("[Gauntlet] 開局回應：%s %s %s", tostring(kind), tostring(a), tostring(b)))
     end)
@@ -2734,10 +2839,19 @@ rebuildGUI = function()
 
         CvM:Separator({ Text = t("SecAutomation") })
         -- 用陣列（字典的預覽會顯示 key）；回呼拿到文字再對回值
-        local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") }, { "Conquest", t("AutoConquest") } }
+        local AUTO_MODES = { { "Off", t("AutoOff") }, { "Gauntlet", t("AutoGauntlet") }, { "Raid", t("AutoRaid") }, { "Conquest", t("AutoConquest") }, { "Descent", t("AutoDescent") } }
         local RAID_LEVELS = { { 3, t("RaidNightmare") }, { 4, t("RaidExtinction") } }
         local RAID_KINDS = { { "Daily", t("RaidDaily") }, { "Holiday", t("RaidHoliday") .. (holidayRaid() and "" or t("RaidClosedTag")) } }
         local GT_MODES = { { "Solo", t("GauntletSolo") }, { "Queue", t("GauntletQueue") } }
+        local DS_MODES = { { "Solo", t("DescentSolo") }, { "Queue", t("DescentQueue") } }
+        local DS_STARTS: { { any } } = { { 0, t("DescentStartAuto") } }
+        do
+            local limit = Descent.limit()
+            for f = 0, Descent.max, Descent.check do
+                local floor = math.max(1, f)
+                DS_STARTS[#DS_STARTS + 1] = { floor, string.format(t("DescentStartFloor"), floor) .. (floor > limit and t("DescentLockedTag") or "") }
+            end
+        end
         local CQ_MAPS = { { "Auto", t("ConquestMapAuto") } }
         for _, m in ipairs(conquestMapList()) do
             local st, open = conquestMapState(m)
@@ -2779,6 +2893,10 @@ rebuildGUI = function()
                 if cql then cfg.ConquestLevel = cql end
                 local gm = ctl.gt and valueOf(GT_MODES, ctl.gt.Value)
                 if gm then cfg.GauntletMode = gm end
+                local dm = ctl.ds and valueOf(DS_MODES, ctl.ds.Value)
+                if dm then cfg.DescentMode = dm end
+                local dst = ctl.dsStart and valueOf(DS_STARTS, ctl.dsStart.Value)
+                if dst then cfg.DescentStart = dst end
                 applyAutoFlags()
             end)
         end
@@ -2786,13 +2904,14 @@ rebuildGUI = function()
             return autoModeOf()
         end
 
-        local gtEls, raidEls, cqEls, anyEls = {}, {}, {}, {}
+        local gtEls, raidEls, cqEls, dsEls, anyEls = {}, {}, {}, {}, {}
         -- 依目前模式顯示對應選項（元素的 .Visible）
         local function applyAutoVisible()
             local m = curMode()
             for _, el in ipairs(gtEls) do pcall(function() el.Visible = m == "Gauntlet" end) end
             for _, el in ipairs(raidEls) do pcall(function() el.Visible = m == "Raid" end) end
             for _, el in ipairs(cqEls) do pcall(function() el.Visible = m == "Conquest" end) end
+            for _, el in ipairs(dsEls) do pcall(function() el.Visible = m == "Descent" end) end
             for _, el in ipairs(anyEls) do pcall(function() el.Visible = m ~= "Off" end) end
         end
 
@@ -2889,6 +3008,24 @@ rebuildGUI = function()
             Label = t("GauntletWave"), Value = math.clamp(tonumber(cfg.GauntletWave) or 30, 5, 150),
             Minimum = 5, Maximum = 150, Format = "%d",
             Callback = function(_, v) pcall(function() cfg.GauntletWave = math.clamp(math.floor(v / 5 + 0.5) * 5, 5, 150) end) end,
+        })
+        ctl.ds = CvM:Combo({
+            Label = t("DescentMode"), Items = labelsOf(DS_MODES), Selected = indexOf(DS_MODES, Descent.mode()),
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(DS_MODES, comboLabel(a, b)); if v then cfg.DescentMode = v end end)
+            end,
+        })
+        dsEls[#dsEls + 1] = ctl.ds
+        ctl.dsStart = CvM:Combo({
+            Label = t("DescentStart"), Items = labelsOf(DS_STARTS), Selected = indexOf(DS_STARTS, tonumber(cfg.DescentStart) or 0),
+            Callback = function(_, a, b)
+                pcall(function() local v = valueOf(DS_STARTS, comboLabel(a, b)); if v then cfg.DescentStart = v end end)
+            end,
+        })
+        dsEls[#dsEls + 1] = ctl.dsStart
+        dsEls[#dsEls + 1] = CvM:SliderInt({
+            Label = t("DescentFloor"), Value = Descent.target(), Minimum = 1, Maximum = Descent.max, Format = "%d",
+            Callback = function(_, v) pcall(function() cfg.DescentFloor = math.floor(v + 0.5) end) end,
         })
         anyEls[#anyEls + 1] = CvM:SliderInt({
             Label = t("GauntletStartDelay"), Value = math.clamp(tonumber(cfg.GauntletStartDelay) or 10, 3, 60),

@@ -578,6 +578,208 @@ local BASELINE_HASHES = {
 }
 -- @@GAMECHECK_BASELINE_END
 
+-- ═══ 遊戲更新回報 ═══
+-- 只有玩家開啟分享，且遊戲版本高於腳本基準時才下載客戶端並送出一次。
+-- 客戶端讀取本機儲存的密鑰，建立短期 Session，送出後立即撤銷。
+local UpdateReport = (function()
+    local CLIENT_URL = "https://gist.githubusercontent.com/Tseting-nil/acf7cf9c2c666cabda0e45bf4954353b/raw/3082535e25d5435dae028bae60fcdf8b06811d6b/ks_v2_client.lua"
+    local STATE_PATH = "Tsetingnil_script/ZombieOps/update_report.json"
+    local PLACE_ID = "137591092988284"
+    local SCENE = "lobby"
+    local SHARE_DEFAULT = false
+    local RESEND_SECONDS = 6 * 3600   -- 同一版本送達後，這段時間內不重送
+
+    -- 以下 Reporter 取自 Keysystem 的 place_update_reporter.lua，請整段同步
+    local Reporter = (function()
+        local Reporter = {}
+
+        type Settings = {
+            enabled: boolean,
+            scene: string,
+            baselineVersion: number?, -- 也可由本地預載檢查直接提供
+            allowSummary: boolean?,
+            placeId: string?,
+        }
+        type Summary = {
+            comparedVersion: number,
+            added: number,
+            changed: number,
+            removed: number,
+            failed: number,
+            capturedAt: number,
+        }
+        type Observation = {
+            baselineVersion: number?, -- 本地 EXPECTED_PLACE_VERSION，不能用當前版本替代
+            criticalChanged: boolean?,
+            changed: boolean?,
+            incomplete: boolean?,
+            diffSummary: Summary?,
+        }
+        type Sender = ({[string]: any}) -> (boolean, number)
+        type Monitor = {
+            observe: (Observation?) -> (boolean, string),
+            pending: () -> boolean,
+            disable: () -> (),
+        }
+
+        local function validCount(n: number): boolean
+            return type(n) == "number" and n >= 0 and n <= 100000 and n % 1 == 0
+        end
+
+        local function summaryOf(s: Summary?, baseline: number): Summary?
+            if not s or s.comparedVersion ~= baseline or type(s.capturedAt) ~= "number"
+                or math.abs(os.time() - s.capturedAt) > 86400 or s.capturedAt % 1 ~= 0
+                or not (validCount(s.added) and validCount(s.changed) and validCount(s.removed) and validCount(s.failed)) then
+                return nil
+            end
+            -- 只複製數量與時間，其他鍵一律不進入請求。
+            return {
+                comparedVersion = s.comparedVersion,
+                added = s.added,
+                changed = s.changed,
+                removed = s.removed,
+                failed = s.failed,
+                capturedAt = s.capturedAt,
+            }
+        end
+
+        function Reporter.new(settings: Settings, send: Sender): Monitor
+            local cfg = table.clone(settings)
+            local enabled = cfg.enabled == true
+            local queued = false
+            local pending = false
+
+            local function observe(result: Observation?): (boolean, string)
+                if not enabled then return false, "DISABLED" end
+                if queued then return false, "ALREADY_QUEUED" end
+                local version = game.PlaceVersion
+                local place = tostring(game.PlaceId)
+                if cfg.placeId and cfg.placeId ~= place then return false, "OTHER_PLACE" end
+                local baseline = (result and result.baselineVersion) or cfg.baselineVersion
+                if not baseline or baseline <= 0 or baseline % 1 ~= 0 then
+                    return false, "MISSING_LOCAL_BASELINE"
+                end
+                if version <= 0 or version < baseline then
+                    return false, "OLD_OR_UNKNOWN_VERSION"
+                end
+                local reason: string
+                if result and result.criticalChanged then
+                    reason = "critical"
+                elseif result and result.changed then
+                    reason = "changed"
+                elseif version == baseline then
+                    return false, "UNCHANGED"
+                elseif result and result.incomplete then
+                    reason = "uncertain"
+                else
+                    reason = "version"
+                end
+                local event: {[string]: any} = {
+                    eventId = string.lower((string.gsub(HttpService:GenerateGUID(false), "-", ""))),
+                    ts = os.time(),
+                    placeId = place,
+                    scene = cfg.scene,
+                    baselineVersion = baseline,
+                    placeVersion = version,
+                    reason = reason,
+                }
+                if cfg.allowSummary and result then
+                    event.diffSummary = summaryOf(result.diffSummary, baseline)
+                end
+                queued = true
+                pending = true
+                task.defer(function()
+                    if enabled then
+                        local ok, success, status = pcall(send, event)
+                        if not ok or (not success and (status == 0 or status == 503)) then
+                            task.wait(1)
+                            if enabled and os.time() - event.ts < 110 then pcall(send, event) end
+                        end
+                    end
+                    pending = false
+                end)
+                return true, "QUEUED"
+            end
+
+            return {
+                observe = function(result: Observation?): (boolean, string)
+                    local ok, accepted, code = pcall(observe, result)
+                    if not ok then return false, "LOCAL_CHECK_ERROR" end
+                    return accepted, code
+                end,
+                pending = function(): boolean return pending end,
+                disable = function() enabled = false end,
+            }
+        end
+
+        return Reporter
+    end)()
+
+    local state: { [string]: any } = {}
+    pcall(function()
+        if isfile(STATE_PATH) then
+            local data = HttpService:JSONDecode(readfile(STATE_PATH))
+            if type(data) == "table" then state = data end
+        end
+    end)
+    local function save()
+        pcall(function()
+            for _, p in ipairs({ "Tsetingnil_script", "Tsetingnil_script/ZombieOps" }) do
+                if not isfolder(p) then makefolder(p) end
+            end
+            writefile(STATE_PATH, HttpService:JSONEncode(state))
+        end)
+    end
+
+    local M = {}
+    local started = false
+
+    function M.shared(): boolean
+        if state.share == nil then return SHARE_DEFAULT end
+        return state.share == true
+    end
+
+    function M.setShared(value: boolean)
+        state.share = value
+        save()
+    end
+
+    function M.send(observation: { [string]: any })
+        if started or not M.shared() then return end
+        if tostring(game.PlaceId) ~= PLACE_ID or game.PlaceVersion <= EXPECTED_PLACE_VERSION then return end
+        local reportKey = string.format("%s:%d:%d", PLACE_ID, EXPECTED_PLACE_VERSION, game.PlaceVersion)
+        if type(state.sent) ~= "table" then state.sent = {} end
+        local last = state.sent[SCENE]
+        if type(last) == "table" and last.key == reportKey and os.time() - (tonumber(last.at) or 0) < RESEND_SECONDS then return end
+        started = true
+        observation.baselineVersion = EXPECTED_PLACE_VERSION
+        task.spawn(function()
+            local ok, err = pcall(function()
+                local KsV2Client = assert(loadstring(httpGet(CLIENT_URL)))()
+                -- 固定版客戶端的自動偵測在沒有 syn 的執行器會失敗，必須明確傳入
+                local requestFn = (type(request) == "function" and request) or (type(http_request) == "function" and http_request)
+                    or (type(syn) == "table" and syn.request) or (type(fluxus) == "table" and fluxus.request) or nil
+                local client = KsV2Client.new({ placeReports = true, requestFn = requestFn })
+                local monitor = client:createSavedKeyReporter(Reporter, {
+                    enabled = true, placeId = PLACE_ID, scene = SCENE, allowSummary = true,
+                }, function(sent, status, code)
+                    if sent then
+                        state.sent[SCENE] = { key = reportKey, at = os.time() }
+                        save()
+                    else
+                        warn(string.format("[UpdateReport] 回報失敗 %s %s", tostring(status), tostring(code)))
+                    end
+                end)
+                local queued, why = monitor.observe(observation)
+                if not queued then warn("[UpdateReport] 未送出: " .. tostring(why)) end
+            end)
+            if not ok then warn("[UpdateReport] 客戶端載入失敗: " .. tostring(err)) end
+        end)
+    end
+
+    return M
+end)()
+
 local ZOL_UPDATE_DATE = "2026/12/30"
 local PRELOAD_SKIP_PATH = "Tsetingnil_script/ZombieOps/preload_skip.json"
 local function readSkipGate()
@@ -609,6 +811,7 @@ local changedKeys: { [string]: boolean } = {}   -- 與基準雜湊不同的模�
 local function runPreloadGate()
     if readSkipGate() then
         warn("[ZOLPreloadGate] 已設定跳過遊戲異動檢測（不建議）")
+        UpdateReport.send({ incomplete = true })
         return true
     end
     local isZh = (currentLang ~= "en")
@@ -653,6 +856,7 @@ local function runPreloadGate()
     local missingModules = {}
     local changedModules = {}
     local criticalChanged = false
+    local hashFailed = 0
     local hasBaseline = next(BASELINE_HASHES) ~= nil
 
     for _, spec in ipairs(moduleSpecs) do
@@ -664,6 +868,7 @@ local function runPreloadGate()
             local base = BASELINE_HASHES[spec.key]
             if base then
                 local okB, bc = pcall(getscriptbytecode, inst)
+                if not okB or type(bc) ~= "string" or #bc == 0 then hashFailed += 1 end
                 if okB and type(bc) == "string" and #bc > 0 then
                     local cur = fnv1aHex(bc)
                     if cur ~= base then
@@ -697,6 +902,21 @@ local function runPreloadGate()
     local versionConcern = versionMismatch and (not hasBytecode or not hasBaseline)
     local severe = (#missingModules > 0) or criticalChanged or versionConcern
     local hasAnyIssue = severe or (#changedModules > 0)
+
+    local observation = {
+        criticalChanged = criticalChanged,
+        changed = #changedModules > 0 or #missingModules > 0,
+        incomplete = not hasBytecode or not hasBaseline or hashFailed > 0,
+        diffSummary = hasBytecode and {
+            comparedVersion = EXPECTED_PLACE_VERSION,
+            added = 0,
+            changed = #changedModules,
+            removed = #missingModules,
+            failed = hashFailed,
+            capturedAt = os.time(),
+        } or nil,
+    }
+    UpdateReport.send(observation)
 
     if not hasAnyIssue then
         return true
@@ -776,6 +996,14 @@ local function runPreloadGate()
                 Callback = function(_, v)
                     skipChecked = (v == true)
                     writeSkipGate(skipChecked)
+                end,
+            })
+            cv:Checkbox({
+                Label = isZh and "回報遊戲更新給作者（傳送密鑰驗證與版本）" or "Report game update to the author (sends key check and version)",
+                Value = UpdateReport.shared(),
+                Callback = function(_, v)
+                    UpdateReport.setShared(v == true)
+                    UpdateReport.send(observation)
                 end,
             })
             cv:Button({

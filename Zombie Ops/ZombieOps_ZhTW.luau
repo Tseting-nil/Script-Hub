@@ -1128,6 +1128,14 @@ local function syncHeight()
 	local s = uiScale.Scale
 	if s <= 0 then s = 1 end
 	card.Size = UDim2.fromOffset(CARD_W, math.ceil(content.AbsoluteSize.Y / s))
+	-- 長內容（星界升級）會超出畫面底部時，整張往上移
+	local screen = card.Parent
+	if screen and card.Visible then
+		local vp = screen.AbsoluteSize.Y
+		if card.AbsolutePosition.Y - screen.AbsolutePosition.Y + content.AbsoluteSize.Y > vp then
+			card.Position = UDim2.new(card.Position.X.Scale, card.Position.X.Offset, 0, math.max(0, vp - content.AbsoluteSize.Y - 8))
+		end
+	end
 end
 conns[#conns + 1] = content:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHeight)
 
@@ -1736,6 +1744,164 @@ local function bracketHighlighted(cardObj: GuiObject): boolean
 	return false
 end
 
+-- ── 星界升級面板（ZY_AstralPath）──
+-- 只讀設定表的資料欄位，不呼叫遊戲函式（呼叫遊戲 closure 會讓執行緒失去建立 gethui UI 的權限）
+local AstralCfg = nil
+pcall(function() AstralCfg = require(RS:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Astral")) end)
+
+local function commas(n: number): string
+	local s = tostring(math.floor(n))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (out:gsub("^,", ""))
+end
+
+local function skillZh(name: string): string
+	local key = SKILL_BY_NAME[name]
+	return key and SKILLS[key].zh or name
+end
+
+local function challengeZh(c: any): string
+	local text = tostring(c.Text or "")
+	if c.Kind == "Kills" then
+		local name = text:match("with (.+)$")
+		if name then return string.format("用「%s」擊殺 %s 隻殭屍", skillZh(name), commas(c.Goal)) end
+	elseif c.Kind == "Feat" then
+		local name = text:match("with one (.-) on EXTINCTION")
+		if name then
+			return string.format("滅絕難度下，單次「%s」擊殺 %s 隻殭屍，達成 %s 次", skillZh(name), commas(c.Each), commas(c.Goal))
+		end
+	elseif c.Kind == "Missions" then
+		return "完成滅絕難度的所有任務"
+	elseif c.Kind == "Wave" then
+		return string.format("在 THE GAUNTLET 撐到第 %s 波", commas(c.Goal))
+	end
+	return text
+end
+
+-- 三張升級卡：直接讀面板上的種類與技能名稱，依左到右排序
+local function astralCards(panelGui: ScreenGui): { string }
+	local found = {}
+	for _, frame in ipairs(panelGui:GetDescendants()) do
+		if not (frame:IsA("Frame") and isTrulyVisible(frame, panelGui)) then continue end
+		local kind: string? = nil
+		local names = {}
+		for _, lbl in ipairs(frame:GetChildren()) do
+			if lbl:IsA("TextLabel") and lbl.Visible then
+				local t = normalize(lbl.Text):upper()
+				if t:find(" UPGRADE$") or t:find("^NEW ") then
+					kind = t
+				else
+					names[#names + 1] = t
+				end
+			end
+		end
+		if kind then found[#found + 1] = { x = frame.AbsolutePosition.X, kind = kind, names = names } end
+	end
+	table.sort(found, function(a, b) return a.x < b.x end)
+
+	local lines = {}
+	for _, card_ in ipairs(found) do
+		local kind = card_.kind
+		local upgrade = kind:find(" UPGRADE$") ~= nil
+		local head
+		if upgrade then
+			local slot = kind:match("^(%S+)")
+			head = "熟練 20 · " .. (slot == "PASSIVE" and "被動" or slot) .. " 升級"
+		elseif kind:find("LOOK") then
+			local newWhat = kind:find("NEW G") and "新道具 [G]＋" or kind:find("ULTIMATE") and "新終極技＋" or ""
+			head = "星界 · " .. newWhat .. "新外觀"
+		elseif kind == "NEW ULTIMATE" then
+			head = "熟練 40 · 新終極技"
+		else
+			head = "星界 · " .. kind
+		end
+		lines[#lines + 1] = "【" .. head .. "】"
+		for _, name in ipairs(card_.names) do
+			local key = SKILL_BY_NAME[name]
+			if key then
+				if upgrade and SKILLS[key .. "20"] then key = key .. "20" end
+				local sk = SKILLS[key]
+				lines[#lines + 1] = string.format("[%s] %s：%s", sk.slot == "P" and "被動" or sk.slot, sk.zh, sk.desc)
+				break
+			end
+		end
+		lines[#lines + 1] = ""
+	end
+	return lines
+end
+
+local function astralChallenges(opKey: string): { string }
+	local path = type(AstralCfg) == "table" and AstralCfg.Path
+	if type(path) ~= "table" then return {} end
+	local own, className = nil, nil
+	for name, list in pairs(path.Own) do
+		if name:upper() == opKey then own, className = list, name end
+	end
+	if not own then return {} end
+
+	local state: any = {}
+	local ok, decoded = pcall(function()
+		return game:GetService("HttpService"):JSONDecode(LP:GetAttribute("AstralPath" .. className) or "{}")
+	end)
+	if ok and type(decoded) == "table" then state = decoded end
+	local progress = type(state.p) == "table" and state.p or {}
+	local done = type(state.d) == "table" and state.d or {}
+
+	local rows = table.clone(own)
+	for _, c in ipairs(path.Shared) do rows[#rows + 1] = c end
+
+	local finished, lines, currentShown = 0, {}, false
+	for i, c in ipairs(rows) do
+		local mark
+		if done[c.Key] then
+			finished += 1
+			mark = "已完成"
+		elseif not currentShown then
+			currentShown = true
+			mark = "進行中"
+			if c.Goal then mark ..= string.format(" %s / %s", commas(tonumber(progress[c.Key]) or 0), commas(c.Goal)) end
+		else
+			mark = "未解鎖"
+		end
+		lines[#lines + 1] = string.format("• %d. %s（%s）", i, challengeZh(c), mark)
+	end
+	table.insert(lines, 1, string.format("【以 %s 完成全部挑戰  %d / %d】", OPERATORS[opKey].zh, finished, #rows))
+	return lines
+end
+
+-- 回傳面板是否開啟中
+local function scanAstral(): boolean
+	local panelGui = pg:FindFirstChild("ZY_AstralPath")
+	if not (panelGui and panelGui:IsA("ScreenGui") and panelGui.Enabled) then return false end
+
+	local opKey: string? = nil
+	for _, d in ipairs(panelGui:GetDescendants()) do
+		if d:IsA("TextLabel") then
+			local word = d.Text:match("^MAKE (%u+) ")
+			if word and OPERATORS[word] then
+				opKey = word
+				break
+			end
+			if OPERATORS[d.Text] then opKey = d.Text end
+		end
+	end
+	if not opKey then return true end
+
+	local lines = {}
+	if type(AstralCfg) == "table" and tonumber(AstralCfg.Damage) and tonumber(AstralCfg.Health) then
+		lines[#lines + 1] = string.format("傷害 +%d%%  |  生命 +%d%%",
+			math.round(AstralCfg.Damage * 100), math.round(AstralCfg.Health * 100))
+		local need = type(AstralCfg.Path) == "table" and AstralCfg.Path.Mastery
+		if need then lines[#lines + 1] = string.format("條件：角色熟練度 %d 後開始挑戰", need) end
+	end
+	for _, l in ipairs(astralCards(panelGui)) do lines[#lines + 1] = l end
+	for _, l in ipairs(astralChallenges(opKey)) do lines[#lines + 1] = l end
+
+	showCard("astral:" .. opKey, "星界", Color3.fromRGB(49, 220, 203),
+		OPERATORS[opKey].zh .. " 星界升級  (" .. opKey .. " ASTRAL)", table.concat(lines, "\n"), operatorStars(opKey))
+	return true
+end
+
 -- 技能卡顯示中時，鎖住目前高亮的那張卡，不讓掃描立刻切回角色卡；換選其他卡才解鎖
 local skillPinned = false
 local pinnedScanObj: Instance? = nil
@@ -1935,11 +2101,25 @@ end)
 
 -- 定期掃描開啟中的選單：偵測四框高亮選取項；選單全部關閉時自動隱藏彈窗
 local nextScan = 0
+local astralOpen = false
 conns[#conns + 1] = RunSvc.Heartbeat:Connect(function()
 	if unloaded then return end
 	local now = os.clock()
 	if now < nextScan then return end
 	nextScan = now + 0.2
+
+	-- 星界面板蓋在商店上層，開啟時優先顯示；關閉後收起，讓下面的掃描重新決定內容
+	if scanAstral() then
+		astralOpen = true
+		return
+	elseif astralOpen then
+		astralOpen = false
+		card.Visible = false
+		currentKey = nil
+		manualHiddenKey = nil
+		skillPinned = false
+		pinnedScanObj = nil
+	end
 
 	local treeOpen, treeShown = scanTree(now)
 	if treeShown then return end

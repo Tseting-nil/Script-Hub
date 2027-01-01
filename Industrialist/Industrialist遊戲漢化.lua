@@ -319,6 +319,9 @@ local UI_EXACT_ZH = {
 	-- 設定與權限修正
 	["Researching"] = "研究權限",
 	["Cranker"] = "手搖工",
+	["Uses"] = "用途",
+	["Sources"] = "來源",
+	["Depends on input temperature and set target"] = "依進水溫度與設定目標而定",
 	["Event variant!"] = "活動限定款！",
 	["HUD Size - Default | 75%"] = "抬頭顯示器大小 - 預設 | 75%",
 	["GUI Size - Default | 100%"] = "介面大小 - 預設 | 100%",
@@ -1841,7 +1844,13 @@ do
 	local HUD_NAME = "IndustrialistZhHud"
 	local CARD_W = 340
 	local PAD = 16
+	local HEADER_H = 74
+	local CHROME_H = 92 -- 標題列加上下留白
 	local POLL_SEC = 0.3
+	-- 與整合腳本共用同一個字體檔；家族檔分開，避免兩邊同時寫入
+	local FONT_FILE = "XiaolaiSC-Regular.ttf"
+	local FONT_FAMILY_FILE = "IndustrialistZhHudFont.json"
+	local hudFont = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium)
 	local THEME = {
 		bg = Color3.fromRGB(30, 33, 37),
 		gold = Color3.fromRGB(214, 190, 140),
@@ -1904,7 +1913,30 @@ do
 		return inst
 	end
 
+	-- Roblox 只能透過字體家族檔使用自訂字體；素材網址每次啟動可能不同，所以每次都重寫家族檔
+	local function loadFont()
+		if type(getcustomasset) ~= "function" or type(isfile) ~= "function" or not isfile(FONT_FILE) then
+			return
+		end
+		local ok, err = pcall(function()
+			writefile(FONT_FAMILY_FILE, game:GetService("HttpService"):JSONEncode({
+				name = "IndustrialistZhHudFont",
+				faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(FONT_FILE) } },
+			}))
+			hudFont = Font.new(getcustomasset(FONT_FAMILY_FILE), Enum.FontWeight.Regular)
+		end)
+		if not ok then
+			warn("[遊戲漢化] HUD 字體載入失敗，改用內建字體：" .. tostring(err))
+		end
+	end
+
+	-- 字體只有一種粗細，合成粗體會糊掉，所以粗體改用顏色標示
+	local function boldToColor(text, color)
+		return (text:gsub("<b>", '<font color="#' .. color:ToHex() .. '">'):gsub("</b>", "</font>"))
+	end
+
 	local function textLabel(props, parent)
+		props.FontFace = hudFont
 		props.BackgroundTransparency = 1
 		props.AutoLocalize = false
 		props.RichText = true
@@ -2008,8 +2040,8 @@ do
 		titleLabel.Text = entry.zh
 		subLabel.Text = entry.en ~= entry.zh and entry.en or ""
 		textLabel({
-			Size = UDim2.new(1, 0, 0, 0), Text = entry.desc, TextColor3 = THEME.text,
-			Font = Enum.Font.GothamMedium, TextSize = 15, LayoutOrder = 1,
+			Size = UDim2.new(1, 0, 0, 0), Text = boldToColor(entry.desc, THEME.gold), TextColor3 = THEME.text,
+			TextSize = 21, LayoutOrder = 1,
 		}, body)
 		for i, block in ipairs(entry.blocks) do
 			local color = KIND_COLOR[block.kind]
@@ -2030,25 +2062,27 @@ do
 				}, holder)
 			end
 			textLabel({
-				Size = UDim2.new(1, 0, 0, 0), Text = text, TextColor3 = THEME.text,
-				Font = Enum.Font.GothamMedium, TextSize = 14,
+				Size = UDim2.new(1, 0, 0, 0), Text = boldToColor(text, color and color:Lerp(Color3.new(1, 1, 1), 0.35) or THEME.gold), TextColor3 = THEME.text,
+				TextSize = 20,
 			}, holder)
 		end
 		body.CanvasPosition = Vector2.zero
 	end
 
-	-- 卡片高度跟著內容走，超過畫面七成時改為捲動
+	-- 卡片高度跟著內容走，超過畫面八成時改為捲動
 	local function fit()
 		local camera = workspace.CurrentCamera
 		if not camera or not card then
 			return
 		end
 		local viewport = camera.ViewportSize
-		uiScale.Scale = math.clamp(viewport.X * 0.21 / CARD_W, 0.7, 1.25)
+		uiScale.Scale = math.clamp(viewport.X * 0.21 / CARD_W, 0.8, 1.25)
 		local content = body.UIListLayout.AbsoluteContentSize.Y / uiScale.Scale
-		local height = math.min(content + 4, viewport.Y * 0.7 / uiScale.Scale - 76)
+		local canvas = math.ceil(content) + 6
+		local height = math.min(canvas, viewport.Y * 0.8 / uiScale.Scale - CHROME_H)
+		body.CanvasSize = UDim2.fromOffset(0, canvas)
 		body.Size = UDim2.new(1, -PAD * 2, 0, height)
-		card.Size = UDim2.fromOffset(CARD_W, height + 76)
+		card.Size = UDim2.fromOffset(CARD_W, height + CHROME_H)
 	end
 
 	local function update()
@@ -2090,7 +2124,7 @@ do
 			ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60,
 		}, root)
 		card = make("Frame", {
-			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0.17, 0), Size = UDim2.fromOffset(CARD_W, 160),
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0.1, 0), Size = UDim2.fromOffset(CARD_W, 160),
 			BackgroundColor3 = THEME.bg, BorderSizePixel = 0, Visible = false, Active = true,
 		}, Hud.Gui)
 		uiScale = make("UIScale", {}, card)
@@ -2098,16 +2132,16 @@ do
 		make("UIStroke", { Color = THEME.gold, Thickness = 1.5 }, card)
 
 		local header = make("Frame", {
-			Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, Active = true,
+			Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, Active = true,
 		}, card)
 		titleLabel = make("TextLabel", {
-			Position = UDim2.fromOffset(PAD, 10), Size = UDim2.new(1, -PAD * 2 - 32, 0, 24), BackgroundTransparency = 1,
-			AutoLocalize = false, Text = "", TextColor3 = THEME.cream, Font = Enum.Font.GothamBold, TextSize = 19,
+			Position = UDim2.fromOffset(PAD, 10), Size = UDim2.new(1, -PAD * 2 - 32, 0, 32), BackgroundTransparency = 1,
+			AutoLocalize = false, Text = "", TextColor3 = THEME.cream, FontFace = hudFont, TextSize = 27,
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		}, header)
 		subLabel = make("TextLabel", {
-			Position = UDim2.fromOffset(PAD, 34), Size = UDim2.new(1, -PAD * 2 - 32, 0, 18), BackgroundTransparency = 1,
-			AutoLocalize = false, Text = "", TextColor3 = THEME.muted, Font = Enum.Font.GothamMedium, TextSize = 13,
+			Position = UDim2.fromOffset(PAD, 43), Size = UDim2.new(1, -PAD * 2 - 32, 0, 22), BackgroundTransparency = 1,
+			AutoLocalize = false, Text = "", TextColor3 = THEME.muted, FontFace = hudFont, TextSize = 17,
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		}, header)
 		make("Frame", {
@@ -2120,9 +2154,9 @@ do
 			Font = Enum.Font.GothamBold, TextSize = 26,
 		}, header)
 		body = make("ScrollingFrame", {
-			Position = UDim2.fromOffset(PAD, 68), Size = UDim2.new(1, -PAD * 2, 0, 80), BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(PAD, HEADER_H + 6), Size = UDim2.new(1, -PAD * 2, 0, 80), BackgroundTransparency = 1,
 			BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = THEME.gold,
-			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			CanvasSize = UDim2.new(),
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 		}, card)
 		make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, body)
@@ -2157,6 +2191,11 @@ do
 	end
 
 	function Hud.Start()
+		loadFont()
+		-- 載入字體會等待，期間可能已被卸載
+		if Hud.Stopped then
+			return
+		end
 		build()
 		Hud.Thread = task.spawn(function()
 			while true do
@@ -2167,6 +2206,7 @@ do
 	end
 
 	function Hud.Stop()
+		Hud.Stopped = true
 		if Hud.Thread then
 			task.cancel(Hud.Thread)
 			Hud.Thread = nil

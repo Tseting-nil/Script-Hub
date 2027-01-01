@@ -15,6 +15,7 @@
 	  6. 中文擴充自動載入（讀取 workspace\Tsetingnil_script\keysystem.json，語言為中文時自動載入「中文智慧搜尋」與「遊戲漢化」，工具頁提供獨立開關）
 	  7. 關閉汙染介面與頂部即時汙染值（隱藏汙染霧氣、色調濾鏡與畫面雜訊，並在螢幕最上方即時顯示汙染百分比、每小時變化率與售價倍率，工具頁一鍵開關）
 	  8. 管線與電線自動化（自動尋路接管、流向檢測反轉、等級替換、批量全連接接電、薄底板選取與多節點篩選，獨立簡易操作面板與可自訂快捷鍵）
+	  9. 停止風機轉動（五種風力發電機的葉片改為靜止，降低低階手機／電腦負擔，只影響本機畫面，工具頁一鍵開關）
 
 	快捷鍵：F6 開關主介面｜F7 開關 HUD｜F8 開關管線／電線簡易操作面板（皆可於設定或面板自訂）｜Ctrl+C 複製藍圖｜Ctrl+V 預覽貼上｜R 旋轉｜G 網格｜Esc 取消
 	卸載還原：getgenv().__IndustrialistAllInOne.Unload()
@@ -5993,7 +5994,8 @@ function Mainfunction.SetupPlannerUI()
 			hud = true, hudMode = "always", hudHoldKey = "LeftAlt", toggleKey = "F6", hudKey = "F7", pipeWireKey = "F8",
 			hudScale = 1.4, hudSpot = "mouse", measured = {},
 			wireHint = true, antiAfk = true, pipeSort = true,
-			hidePollutionUi = true,
+			hidePollutionUi = true, stopWind = true,
+			winW = 0, winH = 0, -- 0 代表依螢幕自動決定主視窗大小
 			pipeWireTier = 1,
 			smartSearch = true, gameLocalization = true,
 			bpPreviewMode = "base", bpGridSize = 2, bpDelay = 0.1,
@@ -6070,6 +6072,8 @@ function Mainfunction.SetupPlannerUI()
 				App.settings[key] = saved[key]
 			end
 		end
+		-- 藍圖預覽統一強制採用薄底板，避免舊設定檔殘留 "full" 導致風力發電機等動態物件外框混亂
+		App.settings.bpPreviewMode = "base"
 		return data.plan
 	end
 
@@ -7950,12 +7954,71 @@ function Mainfunction.SetupPlannerUI()
 		end
 	end
 
+	-- 工具列按鈕與工具頁在更窄時會互相重疊
+	local MIN_W, MIN_H = 820, 400
+
+	local function setWindowSize(w, h)
+		UI.w, UI.h = w, h
+		UI.contentW, UI.contentH = w - UI.leftW - 24, h - 36 - 92 - 8
+	end
+
+	-- 主視窗內的元件以固定座標建立，這裡改成相對右側／底部，拉伸時才會跟著移動與伸縮
+	local function anchorWindowParts(window, bar, left, rx)
+		local w, h = UI.w, UI.h
+		local function toRight(object)
+			local position = object.Position
+			object.Position = UDim2.new(1, position.X.Offset - w, 0, position.Y.Offset)
+		end
+		local function stretch(object, vertical)
+			local size = object.Size
+			object.Size = UDim2.new(1, size.X.Offset - w, vertical and 1 or 0, size.Y.Offset - (vertical and h or 0))
+		end
+
+		for _, child in ipairs(bar:GetChildren()) do
+			if child:IsA("TextButton") then
+				toRight(child)
+			end
+		end
+		for _, child in ipairs(window:GetChildren()) do
+			if child:IsA("TextButton") and child.Position.X.Offset >= rx + UI.contentW - 292 then
+				toRight(child)
+			end
+		end
+		stretch(bar)
+		stretch(UI.summaryLabel)
+		stretch(UI.noticeLabel)
+		stretch(UI.toastLabel)
+		UI.toastLabel.Position = UDim2.new(0, rx + 20, 1, -48)
+		for _, page in ipairs({ UI.canvas, UI.tablePage, UI.techPage, UI.settingsPage, UI.toolsPage }) do
+			stretch(page, true)
+		end
+		left.Size = UDim2.new(0, UI.leftW, 1, -52)
+		UI.list.Size = UDim2.new(0, UI.leftW - 14, 1, -146)
+	end
+
+	function UI.resize(w, h)
+		local viewport, origin = workspace.CurrentCamera.ViewportSize, UI.window.Position
+		w = math.floor(math.max(MIN_W, math.min(w, viewport.X - origin.X.Offset)))
+		h = math.floor(math.max(MIN_H, math.min(h, viewport.Y - origin.Y.Offset)))
+		setWindowSize(w, h)
+		UI.window.Size = UDim2.new(0, w, 0, h)
+	end
+
+	-- 明細表等頁面依寬度排版，放開滑鼠才重畫，避免拖曳途中反覆重建
+	function UI.finishResize()
+		App.settings.winW, App.settings.winH = UI.w, UI.h
+		App.save()
+		UI.showView(App.view)
+	end
+
 	function UI.build()
 		local viewport = workspace.CurrentCamera.ViewportSize
-		UI.w = math.floor(math.max(820, math.min(1560, viewport.X - 60)))
-		UI.h = math.floor(math.max(480, math.min(860, viewport.Y - 110)))
 		UI.leftW = 270
-		UI.contentW, UI.contentH = UI.w - UI.leftW - 24, UI.h - 36 - 92 - 8
+		local savedW, savedH = App.settings.winW, App.settings.winH
+		setWindowSize(
+			math.floor(math.max(MIN_W, savedW > 0 and math.min(savedW, viewport.X) or math.min(1560, viewport.X - 60))),
+			math.floor(savedH > 0 and math.max(MIN_H, math.min(savedH, viewport.Y)) or math.max(480, math.min(860, viewport.Y - 110)))
+		)
 
 		local gui = new("ScreenGui", {
 			Name = "IndustrialistPlanner", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 900,
@@ -8118,6 +8181,29 @@ function Mainfunction.SetupPlannerUI()
 			Visible = false, ZIndex = 40, FontFace = FONT.bold,
 		})
 		round(UI.toastLabel, 6)
+		anchorWindowParts(window, bar, left, rx)
+
+		-- 拉伸把手：右邊、下邊與右下角（ZIndex 低於彈窗，彈窗開啟時不會誤觸）
+		UI.resizeGrips = {
+			right = box(window, 0, 0, 8, 0, nil, { Active = true, ZIndex = 44 }),
+			bottom = box(window, 0, 0, 0, 8, nil, { Active = true, ZIndex = 44 }),
+			corner = box(window, 0, 0, 26, 26, THEME.button, { Active = true, ZIndex = 45 }),
+		}
+		UI.resizeGrips.right.Position, UI.resizeGrips.right.Size = UDim2.new(1, -8, 0, 36), UDim2.new(0, 8, 1, -36)
+		UI.resizeGrips.bottom.Position, UI.resizeGrips.bottom.Size = UDim2.new(0, 0, 1, -8), UDim2.new(1, 0, 0, 8)
+		UI.resizeGrips.corner.Position = UDim2.new(1, -26, 1, -26)
+		round(UI.resizeGrips.corner, 7)
+		label(UI.resizeGrips.corner, "◢", 0, 0, 26, 26, {
+			TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 46,
+		})
+		for _, grip in pairs(UI.resizeGrips) do
+			grip.MouseEnter:Connect(function()
+				UI.resizeGrips.corner.BackgroundColor3 = THEME.accent
+			end)
+			grip.MouseLeave:Connect(function()
+				UI.resizeGrips.corner.BackgroundColor3 = THEME.button
+			end)
+		end
 
 		-- 螢幕頂端全域浮動通知（主視窗關閉時仍可顯示複製、預覽、建造等提示）
 		UI.globalToast = new("TextLabel", {
@@ -8453,11 +8539,11 @@ function Mainfunction.SetupPlannerUI()
 
 	function UI.bindInput()
 		local drag
-		local function dragger(object, start, move)
+		local function dragger(object, start, move, finish)
 			object.InputBegan:Connect(function(input)
 				if isPress(input) then
 					local originX, originY = start()
-					drag = { x = input.Position.X, y = input.Position.Y, ox = originX, oy = originY, move = move }
+					drag = { x = input.Position.X, y = input.Position.Y, ox = originX, oy = originY, move = move, finish = finish }
 				end
 			end)
 		end
@@ -8466,6 +8552,16 @@ function Mainfunction.SetupPlannerUI()
 		end, function(x, y)
 			UI.window.Position = UDim2.new(0, x, 0, y)
 		end)
+		local function windowSize()
+			return UI.w, UI.h
+		end
+		dragger(UI.resizeGrips.corner, windowSize, UI.resize, UI.finishResize)
+		dragger(UI.resizeGrips.right, windowSize, function(w)
+			UI.resize(w, UI.h)
+		end, UI.finishResize)
+		dragger(UI.resizeGrips.bottom, windowSize, function(_, h)
+			UI.resize(UI.w, h)
+		end, UI.finishResize)
 		dragger(UI.pinBar, function()
 			return UI.pinCard.Position.X.Offset, UI.pinCard.Position.Y.Offset
 		end, function(x, y)
@@ -8505,7 +8601,11 @@ function Mainfunction.SetupPlannerUI()
 		end))
 		track(UserInputService.InputEnded:Connect(function(input)
 			if isPress(input) then
+				local finish = drag and drag.finish
 				drag = nil
+				if finish then
+					finish()
+				end
 			end
 		end))
 		track(UserInputService.InputBegan:Connect(function(input)
@@ -8880,6 +8980,9 @@ function Mainfunction.SetupPlannerUI()
 		end
 		if Mainfunction.PollutionClean and Mainfunction.PollutionClean.Cleanup then
 			pcall(Mainfunction.PollutionClean.Cleanup)
+		end
+		if Mainfunction.WindStop and Mainfunction.WindStop.Cleanup then
+			pcall(Mainfunction.WindStop.Cleanup)
 		end
 		if Mainfunction.PipeWireAuto and Mainfunction.PipeWireAuto.Cleanup then
 			pcall(Mainfunction.PipeWireAuto.Cleanup)
@@ -10491,6 +10594,164 @@ function Mainfunction.SetupPollutionClean()
 	end
 
 	Mainfunction.PollutionClean = mod
+end
+
+-- ═══════════════════════════════════════════════════════════════
+--  C3.5 停止風機轉動（工具頁一鍵開關，降低低階手機／電腦負擔）
+-- ═══════════════════════════════════════════════════════════════
+
+function Mainfunction.SetupWindStop()
+	-- 建物屬性 Name → 遊戲迴圈每次 PivotTo 的轉動部位
+	local SPINNER = {
+		WindTurbine1 = "Blade",
+		WindTurbine2 = "Rotator",
+		["3TurbineWind"] = "Rotator",
+		WindTurbine3 = "Rotor",
+		WindTurbine4 = "Rotor",
+	}
+	local SWAPS_PER_FRAME = 8
+
+	local st = {
+		Enabled = false,
+		Count = 0,
+		Records = {},
+		Connections = {},
+		Queue = {},
+		Worker = nil,
+	}
+	Scripttable.WindStop = st
+
+	local function disconnectList(list)
+		for _, conn in ipairs(list) do
+			conn:Disconnect()
+		end
+		table.clear(list)
+	end
+
+	-- 原葉片移出場景後，遊戲迴圈仍轉動它，但不再觸發渲染與空間更新；原位放一份靜止複本
+	local function swap(model, rec)
+		if st.Records[model] ~= rec or rec.still or rec.spinner.Parent ~= model then
+			return
+		end
+		local still = rec.spinner:Clone()
+		if not still then
+			return
+		end
+		disconnectList(rec.conns)
+		rec.still = still
+		rec.spinner.Parent = nil
+		still.Parent = model
+		st.Count = st.Count + 1
+	end
+
+	local function enqueue(model, rec)
+		if rec.queued then
+			return
+		end
+		rec.queued = true
+		table.insert(st.Queue, { model = model, rec = rec })
+		if st.Worker then
+			return
+		end
+		-- 分批處理，避免數百台風機同一幀複製造成卡頓；延後執行可避開 PivotTo 進行到一半的狀態
+		st.Worker = task.defer(function()
+			while #st.Queue > 0 do
+				for _ = 1, math.min(SWAPS_PER_FRAME, #st.Queue) do
+					local job = table.remove(st.Queue)
+					swap(job.model, job.rec)
+				end
+				task.wait()
+			end
+			st.Worker = nil
+		end)
+	end
+
+	local function track(model)
+		local spinnerName = SPINNER[model:GetAttribute("Name")]
+		if not spinnerName or st.Records[model] then
+			return
+		end
+		local spinner = model:WaitForChild(spinnerName, 15)
+		if not spinner or not st.Enabled or st.Records[model] or not model.Parent then
+			return
+		end
+		local rec = { spinner = spinner, still = nil, queued = false, conns = {} }
+		st.Records[model] = rec
+
+		-- 必須等葉片真的轉動才替換：動畫模組載入時才抓取葉片，太早替換會讓它抓到複本
+		local function watch(inst)
+			if inst:IsA("BasePart") then
+				table.insert(rec.conns, inst:GetPropertyChangedSignal("CFrame"):Connect(function()
+					enqueue(model, rec)
+				end))
+			end
+		end
+		watch(spinner)
+		for _, inst in ipairs(spinner:GetDescendants()) do
+			watch(inst)
+		end
+		table.insert(rec.conns, spinner.DescendantAdded:Connect(watch))
+	end
+
+	local function forget(model)
+		local rec = st.Records[model]
+		if not rec then
+			return
+		end
+		disconnectList(rec.conns)
+		st.Records[model] = nil
+		if rec.still then
+			st.Count = st.Count - 1
+		end
+	end
+
+	local mod = {}
+
+	function mod.SetEnabled(enabled)
+		enabled = enabled == true
+		if st.Enabled == enabled then
+			return
+		end
+		if not enabled then
+			mod.Cleanup()
+			return
+		end
+		local plots = workspace:FindFirstChild("Plots")
+		local power = plots and plots:FindFirstChild("Power")
+		if not power then
+			warn("[停止風機轉動] 找不到 workspace.Plots.Power，無法啟用")
+			return
+		end
+		st.Enabled = true
+		table.insert(st.Connections, power.ChildAdded:Connect(track))
+		table.insert(st.Connections, power.ChildRemoved:Connect(forget))
+		for _, model in ipairs(power:GetChildren()) do
+			task.spawn(track, model)
+		end
+	end
+
+	function mod.Cleanup()
+		st.Enabled = false
+		disconnectList(st.Connections)
+		if st.Worker then
+			task.cancel(st.Worker)
+			st.Worker = nil
+		end
+		table.clear(st.Queue)
+		for model, rec in pairs(st.Records) do
+			disconnectList(rec.conns)
+			if rec.still then
+				rec.still:Destroy()
+				if model.Parent then
+					rec.spinner.Parent = model
+				end
+			end
+		end
+		table.clear(st.Records)
+		st.Count = 0
+	end
+
+	Mainfunction.WindStop = mod
 end
 
 -- ═══════════════════════════════════════════════════════════════
@@ -13954,7 +14215,19 @@ function Mainfunction.SetupBlueprint()
 	function Capturer.extractModelData(model)
 		local attrs = model:GetAttributes()
 		local pivot = model:GetPivot()
-		local boundsCF, boundsSize = model:GetBoundingBox()
+		local base = model:FindFirstChild("Base")
+		local boundsCF, boundsSize
+		local hasBaseBounds = false
+		if base and base:IsA("BasePart") then
+			-- 優先記錄底座 Base 幾何，避免風力發電機葉片旋轉或外接電線撐大外框
+			boundsCF = pivot:ToObjectSpace(base.CFrame)
+			boundsSize = base.Size
+			hasBaseBounds = true
+		else
+			local bbCF, bbSize = model:GetBoundingBox()
+			boundsCF = pivot:ToObjectSpace(bbCF)
+			boundsSize = bbSize
+		end
 		return {
 			id = attrs.ID or "0",
 			name = attrs.Name or model.Name,
@@ -13963,8 +14236,9 @@ function Mainfunction.SetupBlueprint()
 			price = attrs.Price or 0,
 			betterAngle = attrs.BetterAngle or false,
 			pivot = pivot,
-			boundsCF = pivot:ToObjectSpace(boundsCF),
+			boundsCF = boundsCF,
 			boundsSize = boundsSize,
+			hasBaseBounds = hasBaseBounds,
 		}
 	end
 
@@ -14116,6 +14390,7 @@ function Mainfunction.SetupBlueprint()
 					roundN(entry.boundsSize.Y, 4),
 					roundN(entry.boundsSize.Z, 4),
 				},
+				hasBaseBounds = entry.hasBaseBounds or nil,
 			})
 		end
 
@@ -14318,26 +14593,45 @@ function Mainfunction.SetupBlueprint()
 		return false
 	end
 
-	-- ── 3) Previewer（完整保留底座定位模式＋金色中心十字定位標記） ──
+	-- ── 3) Previewer（統一薄底板預覽＋金色中心十字定位標記，完全過濾葉片與電線） ──
 	local Previewer = {}
 
+	local function flatYawOf(cf)
+		local lv = cf.LookVector
+		local flat = Vector3.new(lv.X, 0, lv.Z)
+		if flat.Magnitude > 1e-4 then
+			return math.atan2(-flat.X, -flat.Z)
+		end
+		local _, ry, _ = cf:ToOrientation()
+		return ry
+	end
+
 	local function getBaseFootprint(template, entry)
-		local h = 0.65
+		local h = 0.50
 		local inset = 0.08
+		-- 優先使用模板的 Base 底座（相容舊版已存藍圖，絕不包到風機葉片或電線）
 		if template then
 			local base = template:FindFirstChild("Base")
 			if base and base:IsA("BasePart") then
 				local relCF = template:GetPivot():ToObjectSpace(base.CFrame)
 				local sx = math.max(0.5, base.Size.X - inset)
 				local sz = math.max(0.5, base.Size.Z - inset)
-				local _, ry, _ = relCF:ToOrientation()
+				local ry = flatYawOf(relCF)
 				local flatCF = CFrame.new(relCF.Position.X, h / 2, relCF.Position.Z) * CFrame.Angles(0, ry, 0)
 				return Vector3.new(sx, h, sz), flatCF
 			end
 		end
+		-- 若找不到模板，則使用複製時記錄的 Base 底座資訊
+		if entry and entry.hasBaseBounds and entry.boundsSize and entry.boundsCF then
+			local bSize = Vector3.new(table.unpack(entry.boundsSize))
+			local bCF = deserializeCF(entry.boundsCF)
+			local ry = flatYawOf(bCF)
+			local flatCF = CFrame.new(bCF.Position.X, h / 2, bCF.Position.Z) * CFrame.Angles(0, ry, 0)
+			return Vector3.new(math.max(0.5, bSize.X - inset), h, math.max(0.5, bSize.Z - inset)), flatCF
+		end
 		local baseSize = getTemplateBaseSize(template)
-		local boundsCF = entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
-		local _, ry, _ = boundsCF:ToOrientation()
+		local boundsCF = entry and entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
+		local ry = flatYawOf(boundsCF)
 		local flatCF = CFrame.new(boundsCF.Position.X, h / 2, boundsCF.Position.Z) * CFrame.Angles(0, ry, 0)
 		return Vector3.new(math.max(0.5, baseSize.X - inset), h, math.max(0.5, baseSize.Z - inset)), flatCF
 	end
@@ -14353,28 +14647,14 @@ function Mainfunction.SetupBlueprint()
 		bpState.Ghosts = {}
 		bpState.AnchorParts = {}
 
-		local useBaseMode = (Scripttable.Settings.bpPreviewMode ~= "full")
-
+		-- 統一比照產線檢測／管線選取使用「薄底板預覽」（半透明底座 Part + 細 SelectionBox 邊框）
 		for i, entry in ipairs(bp.entries) do
 			local template = findTemplate(entry.category, entry.name)
-			local ghostSize, ghostRelCF
-			if useBaseMode then
-				ghostSize, ghostRelCF = getBaseFootprint(template, entry)
-			else
-				local baseSize = getTemplateBaseSize(template)
-				local boundsSize = entry.boundsSize and Vector3.new(table.unpack(entry.boundsSize)) or baseSize
-				local h = math.max(boundsSize.Y, 3.5)
-				local boundsCF = entry.boundsCF and deserializeCF(entry.boundsCF) or CFrame.new(0, h / 2, 0)
-				if entry.boundsCF and h > boundsSize.Y then
-					boundsCF = boundsCF + Vector3.new(0, (h - boundsSize.Y) / 2, 0)
-				end
-				ghostSize = Vector3.new(boundsSize.X, h, boundsSize.Z)
-				ghostRelCF = boundsCF
-			end
+			local ghostSize, ghostRelCF = getBaseFootprint(template, entry)
 
 			local isPipe = (entry.category == "Pipes")
-			local fillColor = isPipe and Color3.fromRGB(70, 185, 240) or Color3.fromRGB(65, 205, 130)
-			local lineColor = isPipe and Color3.fromRGB(115, 225, 255) or Color3.fromRGB(100, 255, 165)
+			local fillColor = isPipe and Color3.fromRGB(70, 185, 245) or Color3.fromRGB(65, 215, 130)
+			local lineColor = isPipe and Color3.fromRGB(130, 230, 255) or Color3.fromRGB(115, 255, 175)
 
 			local part = Instance.new("Part")
 			part.Name = "Ghost_" .. i
@@ -14384,18 +14664,18 @@ function Mainfunction.SetupBlueprint()
 			part.CanQuery = false
 			part.CanTouch = false
 			part.Material = Enum.Material.SmoothPlastic
-			part.Transparency = 0.72
+			part.Transparency = 0.56
 			part.Color = fillColor
 			part.CastShadow = false
 			part.Parent = folder
 
 			local sb = Instance.new("SelectionBox")
 			sb.Adornee = part
-			sb.LineThickness = useBaseMode and 0.055 or 0.03
+			sb.LineThickness = 0.055
 			sb.Color3 = lineColor
-			sb.Transparency = 0.15
+			sb.Transparency = 0.12
 			sb.SurfaceColor3 = fillColor
-			sb.SurfaceTransparency = 0.88
+			sb.SurfaceTransparency = 0.82
 			sb.Parent = part
 
 			table.insert(bpState.Ghosts, {
@@ -14533,7 +14813,7 @@ function Mainfunction.SetupBlueprint()
 	end
 
 	function Previewer.toggleMode()
-		Scripttable.Settings.bpPreviewMode = (Scripttable.Settings.bpPreviewMode == "full") and "base" or "full"
+		Scripttable.Settings.bpPreviewMode = "base"
 		if Mainfunction.App and Mainfunction.App.save then
 			Mainfunction.App.save()
 		end
@@ -14541,7 +14821,7 @@ function Mainfunction.SetupBlueprint()
 			Previewer.createGhosts(bpState.Current)
 			Previewer.updatePositions()
 		end
-		notify("👁️ 藍圖預覽：" .. (Scripttable.Settings.bpPreviewMode == "base" and "底座定位（過濾葉片）" or "完整外框"))
+		notify("👁️ 藍圖預覽統一使用薄底板（自動過濾葉片與電線）")
 		refreshToolsIfOpen()
 	end
 
@@ -14964,7 +15244,7 @@ function Mainfunction.SetupToolsUI()
 		local y = 8
 
 		-- ══════════════════════════════════════════════
-		--  區塊 1：輔助工具快捷開關（電線距離 / 防掛機 / 背包管道排序 / 關閉汙染介面 / 中文擴充）
+		--  區塊 1：輔助工具快捷開關（電線距離 / 防掛機 / 背包管道排序 / 關閉汙染介面 / 中文擴充 / 停止風機轉動）
 		-- ══════════════════════════════════════════════
 		label(page, "輔助工具開關（設定自動存檔）", 8, y, W, 22, { TextSize = 15, FontFace = FONT.bold })
 		y = y + 26
@@ -15057,6 +15337,17 @@ function Mainfunction.SetupToolsUI()
 			Mainfunction.App.save()
 			UI.renderTools()
 		end, locBtn)
+		y = y + cardH + 8
+
+		-- 第三排：效能選項
+		local windDesc = string.format("葉片靜止不轉，降低低階裝置負擔｜已停止 %d 台", Scripttable.WindStop and Scripttable.WindStop.Count or 0)
+		drawSwitchCard(1, "🌀 停止風機轉動", windDesc, settings.stopWind, function()
+			settings.stopWind = not settings.stopWind
+			Mainfunction.WindStop.SetEnabled(settings.stopWind)
+			UI.toast(settings.stopWind and "🌀 已停止風機轉動" or "已恢復風機轉動")
+			Mainfunction.App.save()
+			UI.renderTools()
+		end)
 		y = y + cardH + 14
 
 		-- ══════════════════════════════════════════════
@@ -15163,7 +15454,6 @@ function Mainfunction.SetupToolsUI()
 		ctrlBtn("🔄 旋轉(" .. bpState.Rotation .. "°)", 86, nil, function() BP.Previewer.rotate() end)
 		local curGrid = settings.bpGridSize == nil and 2 or settings.bpGridSize
 		ctrlBtn("📐 網格:" .. (curGrid == 0 and "關" or tostring(curGrid)), 74, nil, function() BP.Previewer.cycleGrid() end)
-		ctrlBtn("👁️ " .. (settings.bpPreviewMode == "full" and "完整框" or "底座點"), 82, nil, function() BP.Previewer.toggleMode() end)
 		if bpState.Previewing then
 			ctrlBtn("❌ 取消預覽", 82, Color3.fromRGB(115, 58, 58), function()
 				BP.Previewer.stop()
@@ -15374,6 +15664,7 @@ function Mainfunction.Boot()
 	Mainfunction.SetupPipeSort()
 	Mainfunction.SetupChineseAddons()
 	Mainfunction.SetupPollutionClean()
+	Mainfunction.SetupWindStop()
 	Mainfunction.SetupPipeWireCore()
 	Mainfunction.SetupPipeWireEngine()
 	Mainfunction.SetupPipeWireUI()
@@ -15449,9 +15740,12 @@ function Mainfunction.Boot()
 	if settings.hidePollutionUi then
 		pcall(Mainfunction.PollutionClean.SetEnabled, true)
 	end
+	if settings.stopWind then
+		pcall(Mainfunction.WindStop.SetEnabled, true)
+	end
 	pcall(Mainfunction.ChineseAddons.AutoLoadIfChinese)
 
-	print("[Industrialist 整合全功能] 已啟用（F6 主介面｜F7 HUD｜F8 管線電線自動化｜工具分頁含藍圖／電線距離／防掛機／背包管道排序／關閉汙染介面／中文擴充）")
+	print("[Industrialist 整合全功能] 已啟用（F6 主介面｜F7 HUD｜F8 管線電線自動化｜工具分頁含藍圖／電線距離／防掛機／背包管道排序／關閉汙染介面／中文擴充／停止風機轉動）")
 end
 
 Mainfunction.Boot()

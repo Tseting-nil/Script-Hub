@@ -1123,22 +1123,6 @@ make("UIListLayout", {
 	Padding = UDim.new(0, 10),
 }, content)
 
--- 卡片高度跟著內容走（UIScale 會放大 AbsoluteSize，要除回去）
-local function syncHeight()
-	local s = uiScale.Scale
-	if s <= 0 then s = 1 end
-	card.Size = UDim2.fromOffset(CARD_W, math.ceil(content.AbsoluteSize.Y / s))
-	-- 長內容（星界升級）會超出畫面底部時，整張往上移
-	local screen = card.Parent
-	if screen and card.Visible then
-		local vp = screen.AbsoluteSize.Y
-		if card.AbsolutePosition.Y - screen.AbsolutePosition.Y + content.AbsoluteSize.Y > vp then
-			card.Position = UDim2.new(card.Position.X.Scale, card.Position.X.Offset, 0, math.max(0, vp - content.AbsoluteSize.Y - 8))
-		end
-	end
-end
-conns[#conns + 1] = content:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHeight)
-
 -- 標題列（可拖曳）
 local header = make("Frame", {
 	Name = "Header",
@@ -1219,6 +1203,52 @@ local divider = make("Frame", {
 }, content)
 make("UIGradient", { Transparency = NumberSequence.new({ kp(0, 0), kp(0.45, 0.35), kp(1, 1) }) }, divider)
 
+-- 內文放在捲動區：超出畫面高度時出現捲軸（右側多 10px 放捲軸，內文寬度不變）
+local bodyScroll = make("ScrollingFrame", {
+	Name = "Body",
+	Size = UDim2.new(1, 10, 0, 0),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.fromOffset(0, 0),
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollBarThickness = 6,
+	ScrollBarImageColor3 = THEME.gold,
+	Active = true,
+	LayoutOrder = 3,
+	ZIndex = 3,
+}, content)
+make("UIPadding", {
+	PaddingLeft = UDim.new(0, 1), PaddingRight = UDim.new(0, 11),
+	PaddingTop = UDim.new(0, 1), PaddingBottom = UDim.new(0, 2),
+}, bodyScroll)
+local bodyLayout = make("UIListLayout", {
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, 10),
+}, bodyScroll)
+
+-- 卡片高度跟著內容走，但不超過螢幕（UIScale 會放大 Absolute 尺寸，要除回去）
+local function syncHeight()
+	local s = uiScale.Scale
+	local screen = card.Parent
+	if s <= 0 or not screen then return end
+	local vp = screen.AbsoluteSize.Y
+	-- 內文以外的固定高度：上下內距 20+30、標題列、分隔線 1、兩段間距 10
+	local fixed = 20 + 30 + header.AbsoluteSize.Y / s + 1 + 10 * 2
+	local wanted = bodyLayout.AbsoluteContentSize.Y / s + 3
+	local view = math.ceil(math.min(wanted, math.max(120, (vp - 16) / s - fixed)))
+	bodyScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(wanted))
+	bodyScroll.Size = UDim2.new(1, 10, 0, view)
+	local height = math.ceil(fixed + view)
+	card.Size = UDim2.fromOffset(CARD_W, height)
+	-- 底部超出畫面時整張往上移
+	if card.Visible and card.AbsolutePosition.Y - screen.AbsolutePosition.Y + height * s > vp then
+		card.Position = UDim2.new(card.Position.X.Scale, card.Position.X.Offset, 0, math.max(0, vp - height * s - 8))
+	end
+end
+conns[#conns + 1] = bodyLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncHeight)
+conns[#conns + 1] = header:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHeight)
+conns[#conns + 1] = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncHeight)
+
 -- ── 內文排版：【標題】與「xx：」單行轉段落標題列、含 | 的數值列轉成標籤，其餘為內文 ──
 local bodyItems: { Instance } = {}
 local bodyOrder = 10
@@ -1236,7 +1266,7 @@ local function addSection(text: string)
 		BorderSizePixel = 0,
 		LayoutOrder = nextOrder(),
 		ZIndex = 3,
-	}, content)
+	}, bodyScroll)
 	make("UIGradient", { Transparency = NumberSequence.new({ kp(0, 0.3), kp(0.55, 0.75), kp(1, 1) }) }, bar)
 	local line = make("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
@@ -1278,7 +1308,7 @@ local function addChips(line: string)
 		BackgroundTransparency = 1,
 		LayoutOrder = nextOrder(),
 		ZIndex = 3,
-	}, content)
+	}, bodyScroll)
 	local layout = make("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		SortOrder = Enum.SortOrder.LayoutOrder,
@@ -1362,7 +1392,7 @@ local function addParagraph(lines: { string })
 		TextYAlignment = Enum.TextYAlignment.Top,
 		LayoutOrder = nextOrder(),
 		ZIndex = 3,
-	}, content)
+	}, bodyScroll)
 end
 
 local function renderBody(body: string)
@@ -1433,6 +1463,7 @@ local TITLE_COLOR = titleLbl.TextColor3
 local function showCard(key: string, tag: string, tagColor: Color3, title: string, body: string, tier: number?)
 	if manualHiddenKey == key then return end
 	if currentKey == key and card.Visible and currentBody == body then return end
+	if currentKey ~= key then bodyScroll.CanvasPosition = Vector2.zero end
 	currentKey = key
 	currentBody = body
 	manualHiddenKey = nil
@@ -1841,13 +1872,23 @@ local function jsonAttr(name: string): any
 	return ok and type(decoded) == "table" and decoded or {}
 end
 
+local MISSION_KIND_ZH: { [string]: string } = {
+	["DAILY BOSS"] = "每日首領",
+	["WAVE DEFENSE"] = "波次防守",
+	["DEMOLITION"] = "爆破",
+	["ESCAPE"] = "撤離逃脫",
+}
+
 -- 「全部任務」的清單：篩選條件與遊戲 Astral.missions() 相同（這裡自己算，不呼叫遊戲函式）
 local function requiredMissions(): { { id: string, name: string } }
 	local list = {}
 	if type(MissionsCfg) ~= "table" then return list end
 	for id, m in pairs(MissionsCfg) do
 		if type(m) == "table" and not (m.Off or m.Raid or m.Trials or m.Climb or m.Conquest or m.Tutorial) then
-			list[#list + 1] = { id = id, name = tostring(m.Name or id) }
+			local name = tostring(m.Name or id)
+			local kind = tostring(m.Kind or "")
+			if kind ~= "" then name = string.format("%s（%s）", name, MISSION_KIND_ZH[kind] or kind) end
+			list[#list + 1] = { id = id, name = name }
 		end
 	end
 	table.sort(list, function(a, b) return a.name < b.name end)

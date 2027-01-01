@@ -13,7 +13,7 @@
 	  4. 防掛機 Anti-AFK（Idled 攔截 + 低頻保活心跳，工具頁一鍵開關與保活計數）
 	  5. 背包管道排序（依管道類型與形狀／長度階層自動排序背包 Pipes，工具頁一鍵開關）
 	  6. 中文擴充自動載入（讀取 workspace\Tsetingnil_script\keysystem.json，語言為中文時自動載入「中文智慧搜尋」與「遊戲漢化」，工具頁提供獨立開關）
-	  7. 關閉汙染介面與頂部即時汙染值（隱藏汙染霧氣、色調濾鏡與畫面雜訊，並在螢幕最上方即時顯示汙染百分比、每小時變化率與售價倍率，工具頁一鍵開關）
+	  7. 關閉汙染介面（隱藏汙染霧氣、色調濾鏡與畫面雜訊）與汙染資訊 HUD（螢幕最上方顯示汙染百分比、每小時變化率與售價倍率），工具頁兩個獨立開關
 	  8. 管線與電線自動化（自動尋路接管、流向檢測反轉、等級替換、批量全連接接電、薄底板選取與多節點篩選，獨立簡易操作面板與可自訂快捷鍵）
 	  9. 停止風機轉動（五種風力發電機的葉片改為靜止，降低低階手機／電腦負擔，只影響本機畫面，工具頁一鍵開關）
 
@@ -88,7 +88,11 @@ function Mainfunction.InitGameTable()
 		SmallTurbine = "小型渦輪機", LargeTurbine = "大型渦輪機", SolarPanel = "太陽能板",
 		SolarPanel2 = "太陽能板 2", SolarPanel3 = "太陽能板 3", ["4PanelSolar"] = "四面太陽能板",
 		SolarFarm1 = "太陽能農場", WindTurbine1 = "風力發電機 1", WindTurbine2 = "風力發電機 2",
-		WindTurbine3 = "風力發電機 3", WindTurbine4 = "風力發電機 4", Tree = "樹木農場的樹",
+		WindTurbine3 = "風力發電機 3", WindTurbine4 = "風力發電機 4",
+		["3TurbineWind"] = "三葉輪風力發電機", RTG = "放射性同位素熱電機 RTG", HandCrank = "手搖發電機", HandCrankMK2 = "手搖發電機 MK2",
+		EnergyWheel = "能量轉輪", CoalPowerPlant = "燃煤電廠", NuclearPowerPlant = "核電廠", GeothermalWell = "地熱井",
+		TurbineGenerator = "模組化渦輪發電機", GasTurbineGenerator = "燃氣渦輪發電機", DieselEngineController = "柴油引擎控制器",
+		Tree = "樹木農場的樹",
 	}
 
 	local ITEM_ZH = {
@@ -125,17 +129,23 @@ function Mainfunction.InitGameTable()
 	-- 遊戲客戶端沒有這些機器的產量（只在伺服器計算），由使用者填入實測值。
 	-- 蒸氣與回水量取自機器說明；1 L 水 = 30 L 蒸氣且渦輪不損失水。
 	-- range 是 Wiki 記載的每台發電範圍（MF/s），隨風速、日照變動
+	-- curve 是 Wiki 記載的「蒸氣溫度 → 發電量」表，兩點之間線性內插；沒填實測值時規劃器以此估算
+	local LARGE_TURBINE_CURVE = { { 0, 0 }, { 100, 132030 }, { 110, 132100 }, { 150, 264010 }, { 155, 264100 }, { 300, 495040 }, { 400, 514860 } }
 	local MEASURED = {
-		{ machine = "SteamTurbine", inputs = { { "Steam", 3 } }, outputs = { { "Water", 0.1 } }, always = true },
-		{ machine = "SmallTurbine", inputs = { { "Steam", 18 } }, outputs = { { "Water", 0.6 } }, always = true },
-		{ machine = "LargeTurbine", inputs = { { "Steam", 90 } }, outputs = { { "Water", 3 } }, always = true },
+		{ machine = "SteamTurbine", inputs = { { "Steam", 3 } }, outputs = { { "Water", 0.1 } }, always = true,
+			curve = { { 0, 0 }, { 100, 2400 }, { 110, 2401 }, { 150, 4800 }, { 155, 4801 }, { 400, 9361 } } },
+		{ machine = "SmallTurbine", inputs = { { "Steam", 18 } }, outputs = { { "Water", 0.6 } }, always = true,
+			curve = LARGE_TURBINE_CURVE, curveScale = 128.71 / 516.06 },
+		{ machine = "LargeTurbine", inputs = { { "Steam", 90 } }, outputs = { { "Water", 3 } }, always = true, curve = LARGE_TURBINE_CURVE },
 		{ machine = "TreeScrubber", inputs = { { "Water", 18 } }, outputs = { { "Residue", 6 } }, scrub = 3.88, always = true,
 			note = "免電力，僅吃一般水；0% 汙染時除汙 -3.88%/h（負汙染漸降，-1500% 停止）；殘渣勿排液體傾倒場" },
 		{ machine = "SolarPanel", range = { 120, 240 } }, { machine = "SolarPanel2", range = { 0, 5000 } },
 		{ machine = "SolarPanel3", range = { 0, 29700 } },
-		{ machine = "4PanelSolar" }, { machine = "SolarFarm1", range = { 0, 664100 } },
+		-- 每個 16 分鐘的日夜循環只有約 20 秒發出 3.3 MMF/s
+		{ machine = "4PanelSolar", average = 3300000 * 20 / 960 }, { machine = "SolarFarm1", range = { 0, 664100 } },
 		{ machine = "WindTurbine1", range = { 700, 4970 } }, { machine = "WindTurbine2", range = { 2350, 16240 } },
 		{ machine = "WindTurbine3", range = { 10370, 68720 } }, { machine = "WindTurbine4", range = { 31560, 208560 } },
+		{ machine = "3TurbineWind", range = { 9280, 98400 } },
 		{ machine = "Tree", item = "Oak Log" },
 	}
 
@@ -143,6 +153,89 @@ function Mainfunction.InitGameTable()
 	for _, spec in ipairs(MEASURED) do
 		WEATHER_POWER[spec.machine] = spec.range
 	end
+
+	-- 遊戲 Shop 沒有配方的發電設備與熱源，數值取自 Industrialist Wiki（2026-12 查閱，對應遊戲 v1.1）。
+	-- 只給產線規劃使用，不參與實況分析，也不會被自動選為預設路線。
+	-- power 正值＝每台發電量；use＝每台耗電；parts＝整組零件，用來計算造價
+	local function gasTurbine(blades, chambers, compressors, intakes)
+		return {
+			GasTurbineGenerator = 1, GasTurbineExhaust = 1, GasTurbineLargeCompressor = 1, GasTurbineAirIntake1 = 1,
+			GasTurbineBlades = blades, GasTurbineCombustionChamber1 = chambers,
+			GasTurbineMediumCompressor = compressors, GasTurbineAirIntake2 = intakes,
+		}
+	end
+	local GAS_TURBINE_NOTE = "輸出為高壓電（HV），接一般機器需經高壓變壓器；啟動時需外部高壓電"
+	local PLANTS = {
+		{ id = "MDE6", machine = "DieselEngineController", zh = "模組化柴油引擎（6 汽缸）", power = 1340000,
+			inputs = { { "Refined Diesel", 0.086 } },
+			parts = { DieselEngineController = 1, DieselEngineCrankshaft = 8, DieselEngineCylinder = 6, DieselEngineGenerator = 1,
+				DieselEngineAirInput = 1, DieselEngineFuelInput = 1, DieselEngineExhaust = 1 },
+			note = "空燃比 16、油門 100%；其他柴油也能用，但耗量較高且 Wiki 沒有數據" },
+		{ id = "MDE32", machine = "DieselEngineController", zh = "模組化柴油引擎（32 汽缸）", power = 3000000,
+			inputs = { { "Refined Diesel", 0.092 } },
+			parts = { DieselEngineController = 1, DieselEngineCrankshaft = 19, DieselEngineCrankshaftSideways = 1, DieselEngineCylinder = 32,
+				DieselEngineGenerator = 2, DieselEngineAirInput = 1, DieselEngineFuelInput = 1, DieselEngineExhaust = 1 },
+			note = "空燃比 14、油門 59%；其他柴油也能用，但耗量較高且 Wiki 沒有數據" },
+		{ id = "GT240", machine = "GasTurbineGenerator", zh = "燃氣渦輪（4:2:4:9＋機油）", power = 52500000,
+			inputs = { { "Methane", 240 }, { "Machine Oil", 0.75 } }, parts = gasTurbine(4, 2, 4, 9),
+			note = "葉片:燃燒室:中壓縮機:進氣口2；" .. GAS_TURBINE_NOTE },
+		{ id = "GT360", machine = "GasTurbineGenerator", zh = "燃氣渦輪（3:3:3:7 免機油）", power = 55200000,
+			inputs = { { "Methane", 360 } }, parts = gasTurbine(3, 3, 3, 7),
+			note = "葉片:燃燒室:中壓縮機:進氣口2；" .. GAS_TURBINE_NOTE },
+		{ id = "GT360Oil", machine = "GasTurbineGenerator", zh = "燃氣渦輪（4:3:4:9＋機油）", power = 87300000,
+			inputs = { { "Methane", 360 }, { "Machine Oil", 1.247 } }, parts = gasTurbine(4, 3, 4, 9),
+			note = "葉片:燃燒室:中壓縮機:進氣口2；" .. GAS_TURBINE_NOTE },
+		-- stages = { 溫度上限, 高壓渦輪數, 低壓渦輪數, 下限溫度發電量, 上限溫度發電量 }
+		{ id = "MT12", machine = "TurbineGenerator", zh = "模組化蒸汽渦輪（12 kL/s）", steam = 12000,
+			stages = { { 281, 1, 3, 52910000, 101280000 }, { 412, 2, 3, 101280000, 240990000 } } },
+		{ id = "MT24", machine = "TurbineGenerator", zh = "模組化蒸汽渦輪（24 kL/s）", steam = 24000,
+			stages = { { 281, 2, 5, 114160000, 203420000 }, { 292, 3, 5, 206260000, 227550000 }, { 336, 3, 6, 227560000, 323200000 }, { 410, 4, 6, 323470000, 485590000 } } },
+		{ id = "RTG", machine = "RTG", power = 1, note = "存滿會爆炸，務必接上負載" },
+		{ id = "Hand", machine = "HandCrank", power = 1500, note = "需玩家手動操作才會發電" },
+		{ id = "Hand", machine = "HandCrankMK2", power = 135810, note = "需玩家手動推動，這是 1 人的發電量，最多 4 人" },
+		{ id = "Hand", machine = "EnergyWheel", power = 30000, note = "需玩家手動轉動才會發電" },
+		-- 熱源：大型電廠只輸出熱水，要接熱交換器與模組化渦輪才有電
+		{ id = "CPP", machine = "CoalPowerPlant", use = 10950000,
+			inputs = { { "Coal", 44 }, { "Distilled Water", 400 } }, outputs = { { "Hot Distilled Water", 400 } },
+			note = "給煤 44/s、水泵 100%、水溫約 319°C；廢氣量未知，需另接排氣煙囪" },
+		{ id = "NPP", machine = "NuclearPowerPlant",
+			inputs = { { "Standard Fuel Rod", 316 / (35 * 3600) }, { "Contaminated Water", 3200 } },
+			outputs = { { "Hot Contaminated Water", 3200 }, { "Spent Fuel", 316 / (35 * 3600) } },
+			note = "4 座水泵全開、爐心以 316 格全放標準燃料棒、壽命 35 小時估算（燃料用量上限，控制棒會占格）；電廠自身耗電未知，未計入" },
+		{ id = "Coke", machine = "IndustrialFirebox", zh = "工業燃燒室（焦炭）",
+			inputs = { { "Coke Fuel", 0.5 }, { "Water", 12 } }, outputs = { { "Hot Water", 12 } },
+			note = "加熱 12 L/s 每秒需 300k 能量，焦炭每個 600k；水溫 300°C" },
+		-- 每座井吃 9.09 出 6.05；三段串聯換算成「平均每座」，台數就是實際要蓋的總座數
+		{ id = "Series3", machine = "GeothermalWell", zh = "地熱井（三段串聯）", use = 3000, series = { 9.09, 6.05, 3 },
+			note = "三段串聯才到 220°C，台數為三段合計；水會損失，需持續補水" },
+	}
+
+	-- 完整發電流程：main 是發電機配方；prod 指定上游由誰供應（配方 id，或 { 機器, 原料 }）；
+	-- temp 是該熱源的蒸氣溫度，套用時會一併改「設定」的蒸氣溫度
+	local function steamRoute(main, zh, heater, temp, count)
+		return { main = main, zh = zh, temp = temp, count = count, prod = { Steam = "Boiler#1", ["Hot Water"] = heater } }
+	end
+	local function condenseRoute(main, zh, temp, count, heatItem, heater)
+		return { main = main, zh = zh, temp = temp, count = count, prod = {
+			["High Pressure Steam"] = { "HeatExchanger", heatItem }, [heatItem] = heater,
+			["Low Pressure Steam"] = main, Condensate = { "SteamCondenser", "Low Pressure Steam" },
+			["Distilled Water"] = { "Polisher", "Condensate" },
+		} }
+	end
+	local POWER_ROUTES = {
+		{ main = "CoalGenerator#1", zh = "燃煤發電機＋蒸汽渦輪機", temp = 150, cons = { Steam = "SteamTurbine#M" } },
+		steamRoute("LargeTurbine#M", "大型渦輪＋燃燒室（煤）", { "Firebox", "Water" }, 215),
+		steamRoute("LargeTurbine#M", "大型渦輪＋地熱井", "GeothermalWell#Series3", 220),
+		steamRoute("LargeTurbine#M", "大型渦輪＋工業燃燒室（焦炭）", "IndustrialFirebox#Coke", 300),
+		steamRoute("LargeTurbine#M", "大型渦輪＋氣體燃燒器（甲烷）", { "GasBurner", "Methane" }, 400),
+		steamRoute("LargeTurbine#M", "大型渦輪＋氣體燃燒器（尾氣）", { "GasBurner", "Tail Gas" }, 400),
+		steamRoute("LargeTurbine#M", "大型渦輪＋氣體燃燒器（氫氣，電解會虧電）", { "GasBurner", "Hydrogen" }, 400),
+		steamRoute("SmallTurbine#M", "小型渦輪 ×5＋燃燒室（煤）", { "Firebox", "Water" }, 215, 5),
+		steamRoute("SmallTurbine#M", "小型渦輪 ×5＋氣體燃燒器（甲烷）", { "GasBurner", "Methane" }, 400, 5),
+		condenseRoute("TurbineGenerator#MT12", "燃煤電廠 ×1＋模組化渦輪", 319, 1, "Hot Distilled Water", "CoalPowerPlant#CPP"),
+		condenseRoute("TurbineGenerator#MT24", "燃煤電廠 ×2＋模組化渦輪", 319, 1, "Hot Distilled Water", "CoalPowerPlant#CPP"),
+		condenseRoute("TurbineGenerator#MT24", "核電廠＋模組化渦輪 ×4", 338, 4, "Hot Contaminated Water", "NuclearPowerPlant#NPP"),
+	}
 
 	-- 低階電池與電線桿每個接點每秒最多送出的電量（Wiki）
 	local WIRE_LIMIT = {
@@ -186,6 +279,8 @@ function Mainfunction.InitGameTable()
 		HEATABLE = HEATABLE,
 		HOT_CONSUMERS = HOT_CONSUMERS,
 		MEASURED = MEASURED,
+		PLANTS = PLANTS,
+		POWER_ROUTES = POWER_ROUTES,
 		WEATHER_POWER = WEATHER_POWER,
 		WIRE_LIMIT = WIRE_LIMIT,
 		STATION_USE = STATION_USE,
@@ -468,6 +563,7 @@ function Mainfunction.SetupCore()
 	local HEATABLE = C.HEATABLE
 	local HOT_CONSUMERS = C.HOT_CONSUMERS
 	local MEASURED = C.MEASURED
+	local PLANTS = C.PLANTS
 	local PRICE_FACTOR = C.PRICE_FACTOR
 	local Core = {}
 
@@ -487,6 +583,30 @@ function Mainfunction.SetupCore()
 		end
 		map[item] = rate
 		table.insert(list, { item, rate })
+	end
+
+	local function interpolate(points, x)
+		for index = 2, #points do
+			local low, high = points[index - 1], points[index]
+			if x <= high[1] then
+				return low[2] + (high[2] - low[2]) * math.max(0, x - low[1]) / (high[1] - low[1])
+			end
+		end
+		return points[#points][2]
+	end
+
+	-- 沒有實測值時的每台發電量（Wiki）與說明；沒有資料回傳 nil
+	function Core.estimatePower(spec, settings)
+		if spec.curve then
+			return interpolate(spec.curve, settings.steamTemp) * (spec.curveScale or 1),
+				"發電量依 Wiki 溫度表，以蒸氣 " .. settings.steamTemp .. "°C 估算，可在「設定」填實測值"
+		elseif spec.range then
+			return (spec.range[1] + spec.range[2]) / 2,
+				"發電量取 Wiki 範圍 " .. U.powerRange(spec.range[1], spec.range[2]) .. " 的中間值粗估，會隨天氣變動，可在「設定」填實測值"
+		elseif spec.average then
+			return spec.average, "發電量依 Wiki 換算成整日平均，可在「設定」填實測值"
+		end
+		return nil
 	end
 
 	local function curveAt(curve, temperature)
@@ -666,7 +786,11 @@ function Mainfunction.SetupCore()
 		for _, spec in ipairs(MEASURED) do
 			local machine = db.machines[spec.machine]
 			local value = tonumber(settings.measured[spec.machine]) or 0
-			if machine and not machine.disabled and (spec.always or value > 0) then
+			local estimate, estimateNote = nil, nil
+			if value <= 0 then
+				estimate, estimateNote = Core.estimatePower(spec, settings)
+			end
+			if machine and not machine.disabled and (spec.always or value > 0 or estimate) then
 				local recipe = {
 					id = spec.machine .. "#M",
 					machine = machine,
@@ -684,19 +808,149 @@ function Mainfunction.SetupCore()
 				elseif spec.item then
 					addRate(recipe.outputs, recipe.out, spec.item, value)
 				else
-					recipe.power = -value
+					recipe.power = -(estimate or value)
 				end
-				if spec.note then
+				if estimateNote then
+					recipe.manualPick = true
+					table.insert(recipe.notes, estimateNote)
+				elseif spec.note then
 					table.insert(recipe.notes, spec.note)
 				else
 					table.insert(recipe.notes, value > 0 and "使用你在「設定」填的實測值" or "發電量未知，請到「設定」填實測值")
 				end
+				addRecipe(recipe)
+				if estimate and spec.always then
+					-- 實況分析不能把估算值當成實際發電量
+					local live = table.clone(recipe)
+					live.power, live.out = 0, table.clone(recipe.out)
+					live.out[POWER] = nil
+					live.notes = { "發電量未知，請到「設定」填實測值" }
+					recipe.live = live
+				elseif estimate then
+					recipe.planOnly = true
+				end
+			end
+		end
+
+		for _, spec in ipairs(PLANTS) do
+			local machine = db.machines[spec.machine]
+			if machine and not machine.disabled then
+				local recipe = {
+					id = spec.machine .. "#" .. spec.id,
+					time = 1, power = spec.use or -(spec.power or 0),
+					inputs = {}, outputs = {}, inp = {}, out = {}, notes = {},
+					planOnly = true, manualPick = true,
+				}
+				local parts = spec.parts
+				if spec.stages then
+					-- 低於 225°C 沒有數據，以 225°C 計
+					local temperature, low = math.max(225, settings.steamTemp), 225
+					for index, stage in ipairs(spec.stages) do
+						local high = stage[1]
+						if temperature <= high or index == #spec.stages then
+							recipe.power = -interpolate({ { low, stage[4] }, { high, stage[5] } }, temperature)
+							parts = { TurbineInput = 1, HighPressureTurbine = stage[2], IntermediatePressureTurbine = 1,
+								LowPressureTurbine = stage[3], TurbineGenerator = 1, TurbineOutput = 1 }
+							table.insert(recipe.notes, "以高壓蒸氣 " .. temperature .. "°C 計，高壓:低壓渦輪最佳比 " .. stage[2] .. ":" .. stage[3]
+								.. "；輸出為高壓電（HV），需控制室同步")
+							break
+						end
+						low = high
+					end
+					addRate(recipe.inputs, recipe.inp, "High Pressure Steam", spec.steam)
+					addRate(recipe.outputs, recipe.out, "Low Pressure Steam", spec.steam)
+				elseif spec.series then
+					local input, output, count = spec.series[1], spec.series[2], spec.series[3]
+					local wells, need = 0, output
+					for _ = 1, count do
+						wells = wells + need / output
+						need = need / output * input
+					end
+					addRate(recipe.inputs, recipe.inp, "Water", need / wells)
+					addRate(recipe.outputs, recipe.out, "Hot Water", output / wells)
+				end
+				for _, entry in ipairs(spec.inputs or {}) do
+					addRate(recipe.inputs, recipe.inp, entry[1], entry[2])
+				end
+				for _, entry in ipairs(spec.outputs or {}) do
+					addRate(recipe.outputs, recipe.out, entry[1], entry[2])
+				end
+				local price, complete = 0, parts ~= nil
+				for name, count in pairs(parts or {}) do
+					local part = db.machines[name]
+					complete = complete and part ~= nil
+					price = price + (part and part.price or 0) * count
+				end
+				-- 同一台機器的不同組法各有名稱與造價，解鎖狀態仍讀原機器
+				recipe.machine = setmetatable({
+					zh = spec.zh or machine.zh, price = complete and price or machine.price,
+				}, { __index = machine })
+				table.insert(recipe.notes, spec.note)
+				table.insert(recipe.notes, "數值取自 Wiki，未在遊戲內實測")
 				addRecipe(recipe)
 			end
 		end
 
 		Core.rank(db, settings)
 		return db
+	end
+
+	--[[
+		所有發電流程：先列指定好上游的完整流程，再列其餘能發電的配方。
+		回傳 { { zh, recipe, prod = { [物品] = 配方 id }, cons, temp, count, locked } }
+	]]
+	function Core.powerRoutes(db)
+		local function resolve(item, ref)
+			if type(ref) == "string" then
+				return db.byId[ref]
+			end
+			for _, recipe in ipairs(db.sources[item] or {}) do
+				if recipe.machine.name == ref[1] and recipe.inp[ref[2]] and not recipe.planOnly then
+					return recipe
+				end
+			end
+			return nil
+		end
+
+		local routes, covered = {}, {}
+		for _, def in ipairs(C.POWER_ROUTES) do
+			local recipe = db.byId[def.main]
+			local usable, locked = recipe ~= nil, recipe ~= nil and recipe.machine.locked
+			local prod, cons = {}, {}
+			for item, ref in pairs(def.prod or {}) do
+				local source = resolve(item, ref)
+				usable = usable and source ~= nil
+				if source then
+					prod[item], locked = source.id, locked or source.machine.locked
+				end
+			end
+			for item, id in pairs(def.cons or {}) do
+				local user = db.byId[id]
+				usable = usable and user ~= nil
+				if user then
+					cons[item], locked = id, locked or user.machine.locked
+				end
+			end
+			if usable then
+				-- 只產熱的流程才算涵蓋；有副產蒸氣的發電機仍要保留單獨使用的選項
+				covered[recipe.id] = covered[recipe.id] or next(prod) ~= nil
+				table.insert(routes, { zh = def.zh, recipe = recipe, prod = prod, cons = cons, temp = def.temp, count = def.count or 1, locked = locked, preset = true })
+			end
+		end
+		local sameName = {}
+		for _, recipe in ipairs(db.sources[POWER] or {}) do
+			sameName[recipe.machine.zh] = (sameName[recipe.machine.zh] or 0) + 1
+		end
+		for _, recipe in ipairs(db.sources[POWER] or {}) do
+			if not covered[recipe.id] then
+				local zh = recipe.machine.zh
+				if sameName[zh] > 1 and recipe.inputs[1] then
+					zh = zh .. "（" .. db.items[recipe.inputs[1][1]].zh .. "）"
+				end
+				table.insert(routes, { zh = zh, recipe = recipe, prod = {}, cons = {}, count = 1, locked = recipe.machine.locked })
+			end
+		end
+		return routes
 	end
 
 	local EXTERNAL_COST = 2e5
@@ -738,7 +992,7 @@ function Mainfunction.SetupCore()
 				for item, recipes in pairs(db.sources) do
 					for _, recipe in ipairs(recipes) do
 						local value, fixed = unitCost(recipe, item)
-						if value + (fixed or 0) < (score[item] or math.huge) * (1 - 1e-6) then
+						if not recipe.manualPick and value + (fixed or 0) < (score[item] or math.huge) * (1 - 1e-6) then
 							score[item], cost[item], setup[item] = value + fixed, value, fixed
 							best[item] = recipe.id
 							changed = true
@@ -751,8 +1005,16 @@ function Mainfunction.SetupCore()
 			end
 		end
 
+		local function hasAutoSource(item)
+			for _, recipe in ipairs(db.sources[item] or {}) do
+				if not recipe.manualPick then
+					return true
+				end
+			end
+			return false
+		end
 		for item in pairs(db.items) do
-			if not db.sources[item] then
+			if not hasAutoSource(item) then
 				cost[item] = EXTERNAL_COST
 			end
 		end
@@ -772,7 +1034,7 @@ function Mainfunction.SetupCore()
 			if not best[item] and #recipes > 0 then
 				local picked, pickedScore = nil, math.huge
 				for _, recipe in ipairs(recipes) do
-					if not recipe.inp[item] then
+					if not recipe.inp[item] and not recipe.manualPick then
 						local lockPen = (settings.preferUnlocked and recipe.machine.locked) and LOCKED_FACTOR or 1
 						local outRate = math.max(1e-6, recipe.out[item] or 0)
 						local inTotal = 0
@@ -2199,8 +2461,10 @@ function Mainfunction.SetupLive()
 	local function recipesByMachine(db)
 		local map = {}
 		for _, recipe in ipairs(db.recipes) do
-			map[recipe.machine.name] = map[recipe.machine.name] or {}
-			table.insert(map[recipe.machine.name], recipe)
+			if not recipe.planOnly then
+				map[recipe.machine.name] = map[recipe.machine.name] or {}
+				table.insert(map[recipe.machine.name], recipe.live or recipe)
+			end
 		end
 		return map
 	end
@@ -3681,7 +3945,7 @@ function Mainfunction.SetupLive()
 		end
 		local list, seen = {}, {}
 		for _, recipe in ipairs(db.uses[item] or {}) do
-			if not seen[recipe.machine.name] and not recipe.ratioOnly then
+			if not seen[recipe.machine.name] and not recipe.ratioOnly and not recipe.planOnly then
 				seen[recipe.machine.name] = true
 				table.insert(list, recipe)
 			end
@@ -5994,9 +6258,9 @@ function Mainfunction.SetupPlannerUI()
 			hud = true, hudMode = "always", hudHoldKey = "LeftAlt", toggleKey = "F6", hudKey = "F7", pipeWireKey = "F8",
 			hudScale = 1.4, hudSpot = "mouse", measured = {},
 			wireHint = true, antiAfk = true, pipeSort = true,
-			hidePollutionUi = true, stopWind = true,
+			hidePollutionUi = true, pollutionHud = true, stopWind = true,
 			winW = 0, winH = 0, -- 0 代表依螢幕自動決定主視窗大小
-			pipeWireTier = 1,
+			pipeWireTier = 1, pipeWireShared = true,
 			smartSearch = true, gameLocalization = true,
 			bpPreviewMode = "base", bpGridSize = 2, bpDelay = 0.1,
 			bpRestoreConnections = true, bpRestorePipes = true,
@@ -6066,6 +6330,10 @@ function Mainfunction.SetupPlannerUI()
 		local saved = type(data.settings) == "table" and data.settings or {}
 		if saved.placedOnly == false then
 			saved.filter = saved.filter or "all"
+		end
+		-- 舊版汙染介面與頂部資訊共用一個開關，沿用當時的選擇
+		if saved.pollutionHud == nil then
+			saved.pollutionHud = saved.hidePollutionUi
 		end
 		for key, default in pairs(App.settings) do
 			if type(saved[key]) == type(default) then
@@ -6395,6 +6663,23 @@ function Mainfunction.SetupPlannerUI()
 		return nil, false
 	end
 
+	-- 把流程指定的上游寫進目前產線；熱源決定蒸氣溫度，溫度改變時配方要重新計算
+	function UI.applyRoute(route)
+		local plan = App.plan
+		plan.prod[POWER] = route.recipe.id
+		for name, id in pairs(route.prod) do
+			plan.prod[name] = id
+		end
+		for name, id in pairs(route.cons) do
+			plan.cons[name] = id
+		end
+		if route.temp and App.settings.steamTemp ~= route.temp then
+			App.settings.steamTemp = route.temp
+			App.recompute(true)
+			UI.toast("蒸氣溫度已改為 " .. route.temp .. "°C（可在「設定」調整）")
+		end
+	end
+
 	function UI.supplyMenu(item)
 		local db, plan = App.db, App.plan
 		local current = Core.producerOf(db, plan, item)
@@ -6423,6 +6708,21 @@ function Mainfunction.SetupPlannerUI()
 					end
 				end,
 			})
+		end
+		if item == POWER then
+			for _, route in ipairs(Core.powerRoutes(db)) do
+				if route.preset then
+					table.insert(options, {
+						text = "🔗 " .. route.zh .. (route.locked and "（未解鎖）" or ""),
+						sub = "整套流程：自動指定上游，蒸氣溫度設為 " .. route.temp .. "°C",
+						picked = false,
+						run = function()
+							UI.applyRoute(route)
+							App.recompute()
+						end,
+					})
+				end
+			end
 		end
 		table.insert(options, {
 			text = "外部供應／不計算上游", sub = "只列出需要的數量，由你自行準備",
@@ -7171,13 +7471,15 @@ function Mainfunction.SetupPlannerUI()
 		y = y + 56
 
 		label(page, "實測值", 12, y, 400, 24, { TextSize = 15, FontFace = FONT.bold })
-		label(page, "這些機器的產量只在伺服器計算，客戶端讀不到。用遊戲的功率計量到後填進來（可寫 7k、1.2M），填了才會列為可選來源；填 0 取消。",
+		label(page, "這些機器的產量只在伺服器計算，客戶端讀不到。用遊戲的功率計量到後填進來（可寫 7k、1.2M），填 0 取消；沒填的發電設備會以 Wiki 數值估算，只供手動選用。",
 			12, y + 24, 640, 32, { TextSize = 12, TextColor3 = THEME.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
 		y = y + 62
 		for _, spec in ipairs(MEASURED) do
 			local machine = App.db.machines[spec.machine]
 			if machine and not machine.disabled and not spec.scrub then
-				row(machine.zh, spec.item and "每棵樹每秒產出的「" .. App.db.items[spec.item].zh .. "」" or "每台平均發電量（MF/s）")
+				local estimate = Core.estimatePower(spec, settings)
+				row(machine.zh, spec.item and "每棵樹每秒產出的「" .. App.db.items[spec.item].zh .. "」" or "每台平均發電量（MF/s）"
+					.. (estimate and "；未填時規劃以 Wiki 估算 " .. U.power(estimate) or ""))
 				textbox(page, U.num(settings.measured[spec.machine] or 0), 560, y + 4, 90, 28, function(text, object)
 					local value = U.parsePower(text .. "MF")
 					if value and value >= 0 then
@@ -7271,8 +7573,57 @@ function Mainfunction.SetupPlannerUI()
 		return false
 	end
 
+	local function routePicked(route)
+		local plan = App.plan
+		if plan.base.kind ~= "machine" or plan.base.recipe ~= route.recipe.id then
+			return false
+		end
+		if route.temp and App.settings.steamTemp ~= route.temp then
+			return false
+		end
+		for name, id in pairs(route.prod) do
+			if plan.prod[name] ~= id then
+				return false
+			end
+		end
+		for name, id in pairs(route.cons) do
+			if plan.cons[name] ~= id then
+				return false
+			end
+		end
+		return true
+	end
+
+	-- 選了電力才展開，避免幾十條發電流程把其他物品擠下去
+	local function addPowerRoutes(out, score)
+		for index, route in ipairs(Core.powerRoutes(App.db)) do
+			local recipe = route.recipe
+			table.insert(out, {
+				score = score, id = string.format("%s/%02d", POWER, index),
+				title = "　└ " .. route.zh .. (route.locked and "（未解鎖）" or ""),
+				sub = "　　 " .. U.power(-recipe.power * route.count) .. "　" .. Core.recipeText(App.db, recipe),
+				picked = routePicked(route),
+				run = function()
+					UI.applyRoute(route)
+					App.setBase({ kind = "machine", recipe = recipe.id, count = route.count })
+					if next(route.cons) then
+						-- setBase 會清掉下游選擇
+						for name, id in pairs(route.cons) do
+							App.plan.cons[name] = id
+						end
+						App.recompute()
+						UI.renderList()
+						UI.fit()
+					end
+				end,
+			})
+		end
+	end
+
 	local function itemCandidates()
 		local db, query, out = App.db, App.query, {}
+		local baseRecipe = App.plan.base.kind == "machine" and db.byId[App.plan.base.recipe]
+		local powerOpen = App.plan.base.item == POWER or (baseRecipe and baseRecipe.power < 0)
 		for name, item in pairs(db.items) do
 			local hasUnlocked = db.sources[name] and madeByFiltered(name)
 			local forceWaterPol = db.sources[name] and App.settings.filter == "unlocked" and ALWAYS_SHOW_UNLOCKED_ITEMS[name]
@@ -7291,7 +7642,10 @@ function Mainfunction.SetupPlannerUI()
 				end
 				if score then
 					local source = db.byId[db.best[name] or ""]
-					local srcCount = #(db.sources[name] or {})
+					local srcCount = name == POWER and #Core.powerRoutes(db) or #(db.sources[name] or {})
+					if name == POWER and powerOpen then
+						addPowerRoutes(out, score)
+					end
 					local multiNote = srcCount > 1 and ("（" .. srcCount .. "種路線）") or ""
 					local lockTag = (not hasUnlocked and forceWaterPol) and "（未解鎖）" or ""
 					local enName = name == POWER and "Power" or (name == SCRUB and "Pollution Removal" or name)
@@ -10064,7 +10418,8 @@ function Mainfunction.SetupPollutionClean()
 	local MIN_RATE_DT = 2
 
 	local st = {
-		Enabled = false,
+		Enabled = false, -- 隱藏遊戲汙染特效
+		HudEnabled = false, -- 頂部汙染資訊 HUD，與上面互相獨立
 		Suppressing = false,
 		Gui = nil,
 		Bar = nil,
@@ -10074,6 +10429,7 @@ function Mainfunction.SetupPollutionClean()
 		RateLabel = nil,
 		SellLabel = nil,
 		Connections = {},
+		HudConnections = {},
 		TrackedLighting = {},
 		TrackedVisual = {},
 		Samples = {},
@@ -10281,7 +10637,7 @@ function Mainfunction.SetupPollutionClean()
 	end
 
 	local function updateTopBar(forceSample)
-		if not st.Enabled or not st.ValueLabel then
+		if not st.HudEnabled or not st.ValueLabel then
 			return
 		end
 		local THEME = Scripttable.Theme or {
@@ -10490,16 +10846,16 @@ function Mainfunction.SetupPollutionClean()
 	end
 
 	local function bindPollutionValue(pol)
-		if not pol or not st.Enabled then
+		if not pol or not st.HudEnabled then
 			return
 		end
-		table.insert(st.Connections, pol:GetPropertyChangedSignal("Value"):Connect(function()
+		table.insert(st.HudConnections, pol:GetPropertyChangedSignal("Value"):Connect(function()
 			updateTopBar(false)
 		end))
-		table.insert(st.Connections, pol:GetAttributeChangedSignal("DisplayedFactor"):Connect(function()
+		table.insert(st.HudConnections, pol:GetAttributeChangedSignal("DisplayedFactor"):Connect(function()
 			updateTopBar(false)
 		end))
-		table.insert(st.Connections, pol:GetAttributeChangedSignal("Max"):Connect(function()
+		table.insert(st.HudConnections, pol:GetAttributeChangedSignal("Max"):Connect(function()
 			updateTopBar(false)
 		end))
 		updateTopBar(true)
@@ -10510,80 +10866,39 @@ function Mainfunction.SetupPollutionClean()
 	function mod.SetEnabled(enabled)
 		enabled = enabled == true
 		if st.Enabled == enabled then
-			return true
+			return
 		end
-		if enabled then
-			st.Enabled = true
-			table.clear(st.Samples)
-			st.LastSampleAt = 0
+		st.Enabled = enabled
+		if not enabled then
+			disconnectList(st.Connections)
+			restoreAllVisuals()
+			return
+		end
 
-			-- 1) 隱藏 Lighting 內的汙染大氣霧氣與汙染色調濾鏡
-			for _, child in ipairs(Lighting:GetChildren()) do
-				suppressLightingObj(child)
-			end
-			table.insert(st.Connections, Lighting.ChildAdded:Connect(function(child)
-				if st.Enabled then
-					suppressLightingObj(child)
+		-- 1) 隱藏 Lighting 內的汙染大氣霧氣與汙染色調濾鏡
+		for _, child in ipairs(Lighting:GetChildren()) do
+			suppressLightingObj(child)
+		end
+		table.insert(st.Connections, Lighting.ChildAdded:Connect(suppressLightingObj))
+
+		-- 2) 隱藏 PlayerGui.VisualEffects.Pollution（Noise / Dither / Bar / Vignette）
+		local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			watchVisualEffects(pg:FindFirstChild("VisualEffects"))
+			table.insert(st.Connections, pg.ChildAdded:Connect(function(child)
+				if child.Name == "VisualEffects" then
+					watchVisualEffects(child)
 				end
 			end))
-
-			-- 2) 隱藏 PlayerGui.VisualEffects.Pollution（Noise / Dither / Bar / Vignette）
-			local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
-			if pg then
-				local ve = pg:FindFirstChild("VisualEffects")
-				if ve then
-					watchVisualEffects(ve)
-				end
-				table.insert(st.Connections, pg.ChildAdded:Connect(function(child)
-					if st.Enabled and child.Name == "VisualEffects" then
-						watchVisualEffects(child)
-					end
-				end))
-			end
-
-			-- 3) 建立並啟動螢幕最上方即時汙染值 UI
-			createGui()
-			local pol = ReplicatedStorage:FindFirstChild("Pollution")
-			if pol then
-				bindPollutionValue(pol)
-			else
-				updateTopBar(false)
-				table.insert(st.Connections, ReplicatedStorage.ChildAdded:Connect(function(child)
-					if st.Enabled and child.Name == "Pollution" then
-						bindPollutionValue(child)
-					end
-				end))
-			end
-
-			-- 低頻定時補採樣，確保汙染停滯時變化率也能即時歸零
-			st.TickThread = task.spawn(function()
-				while st.Enabled do
-					task.wait(1)
-					if not st.Enabled then
-						break
-					end
-					updateTopBar(true)
-				end
-			end)
-			return true
-		else
-			mod.Cleanup()
-			return true
 		end
 	end
 
-	function mod.IsEnabled()
-		return st.Enabled == true
-	end
-
-	function mod.Cleanup()
-		st.Enabled = false
+	local function destroyHud()
 		if st.TickThread then
 			pcall(task.cancel, st.TickThread)
 			st.TickThread = nil
 		end
-		disconnectList(st.Connections)
-		restoreAllVisuals()
+		disconnectList(st.HudConnections)
 		table.clear(st.Samples)
 		st.LastSampleAt = 0
 		if st.Gui then
@@ -10591,6 +10906,45 @@ function Mainfunction.SetupPollutionClean()
 		end
 		st.Gui, st.Bar, st.Dot, st.Stroke = nil, nil, nil, nil
 		st.ValueLabel, st.RateLabel, st.SellLabel = nil, nil, nil
+	end
+
+	-- 螢幕最上方的即時汙染值／每小時變化率／售價倍率
+	function mod.SetHud(enabled)
+		enabled = enabled == true
+		if st.HudEnabled == enabled then
+			return
+		end
+		st.HudEnabled = enabled
+		if not enabled then
+			destroyHud()
+			return
+		end
+
+		createGui()
+		local pol = ReplicatedStorage:FindFirstChild("Pollution")
+		if pol then
+			bindPollutionValue(pol)
+		else
+			updateTopBar(false)
+			table.insert(st.HudConnections, ReplicatedStorage.ChildAdded:Connect(function(child)
+				if child.Name == "Pollution" then
+					bindPollutionValue(child)
+				end
+			end))
+		end
+
+		-- 低頻定時補採樣，確保汙染停滯時變化率也能即時歸零
+		st.TickThread = task.spawn(function()
+			while true do
+				task.wait(1)
+				updateTopBar(true)
+			end
+		end)
+	end
+
+	function mod.Cleanup()
+		mod.SetEnabled(false)
+		mod.SetHud(false)
 	end
 
 	Mainfunction.PollutionClean = mod
@@ -10768,10 +11122,13 @@ function Mainfunction.SetupPipeWireCore()
 		GROUND_Y = Gametable.Const.GROUND_Y,
 		ACTION_DELAY = 0.12,
 		SEARCH_MARGIN = 60,
-		TURN_COST = 0.5,
+		TURN_COST = 1,
 		AVOID_COST = 6,
+		CROSS_COST = 3, -- 換成交叉管的代價（以節數計），繞更遠才划算時才會交叉
+		TAP_COST = 2, -- 從既有管中段分接，要拆一節重放
 		OUTPUT_RAY_RANGE = 8,
 		LARGE_TYPE = "Large Pipe",
+		CROSSINGS = { PipeIntersection = true, FluidPipeIntersection = true, FluidPipeAndItemIntersection = true },
 		FAMILIES = {
 			item = {
 				{ "ShortPipe", "PipeTurn", "PipeJunction", "PipeSection" },
@@ -10780,6 +11137,10 @@ function Mainfunction.SetupPipeWireCore()
 			fluid = {
 				{ "ShortFluidPipe", "FluidPipeTurn", "FluidPipeJunction", "FluidPipeSection" },
 				{ "ShortFluidPipe2", "FluidPipeTurn2", "FluidPipeJunction2", "FluidPipeSection2" },
+			},
+			long = {
+				item = { "Pipe2", "LongPipe2" },
+				fluid = { "FluidPipe2", "LongFluidPipe2" },
 			},
 			large = { "LargeFluidPipe", "ShortLargeFluidPipe", "LargeFluidPipeTurn", "LargeFluidPipeJunction", "LargeFluidPipeSection" },
 		},
@@ -10914,6 +11275,19 @@ function Mainfunction.SetupPipeWireCore()
 				end
 			end
 		end
+		-- 大型儲槽的接點是大管，Raycast 卻是小管尺寸：改用底座四邊上寬度放得下大管的位置
+		for _, node in ipairs(main and nodes or {}) do
+			if node.large and not node.input and not node.output and #node.faces == 0 and #rays > 2 then
+				for dir = 0, 3 do
+					local span = (dir % 2 == 0 and main.hz or main.hx) - 2
+					for offset = -span, span, 2 do
+						local x = dir % 2 == 0 and main.x + DX[dir] * main.hx or main.x + offset
+						local z = dir % 2 == 1 and main.z + DZ[dir] * main.hz or main.z + offset
+						table.insert(node.faces, { x = math.round(x), z = math.round(z), dir = dir })
+					end
+				end
+			end
+		end
 		return { bases = bases, main = main, nodes = nodes }
 	end
 
@@ -10943,6 +11317,32 @@ function Mainfunction.SetupPipeWireCore()
 			return current
 		end
 		return nil
+	end
+
+	-- 交叉管的兩個通道各走一軸，哪個走哪軸由實際連線決定；沒接過就隨意分配
+	function World.orientCrossing(model)
+		local main = model.main
+		local x, z = math.round(main.x), math.round(main.z)
+		local function axisOf(node)
+			for _, list in ipairs({ node.incoming, node.outgoing }) do
+				for _, other in ipairs(list) do
+					local rect = other.model.main
+					if rect then
+						return math.abs(rect.z - z) < rect.hz and 0 or 1
+					end
+				end
+			end
+			return nil
+		end
+		local first, second = model.nodes[1], model.nodes[2]
+		local other = axisOf(second)
+		local axis = axisOf(first) or other and 1 - other or 0
+		for node, along in pairs({ [first] = axis, [second] = 1 - axis }) do
+			node.faces = {}
+			for _, dir in ipairs({ along, along + 2 }) do
+				table.insert(node.faces, { x = x + DX[dir], z = z + DZ[dir], dir = dir })
+			end
+		end
 	end
 
 	function World.scan()
@@ -10980,6 +11380,11 @@ function Mainfunction.SetupPipeWireCore()
 						table.insert(target.incoming, node)
 					end
 				end
+			end
+		end
+		for _, model in pairs(scan.models) do
+			if Const.CROSSINGS[model.name] and #model.nodes == 2 and model.main then
+				World.orientCrossing(model)
 			end
 		end
 		return scan
@@ -11115,7 +11520,9 @@ function Mainfunction.SetupPipeWireCore()
 			cancel = false,
 			tier = 1,
 			retier = false,
+			shared = true,
 			placed = {},
+			restores = {},
 			connections = {},
 			page = "pipe",
 			undoArmed = false,
@@ -11425,7 +11832,56 @@ function Mainfunction.SetupPipeWireEngine()
 	do
 		local MAX_GAP = 32
 		local MAX_GAP_WORKING = 20
+		local MAX_SHARE_LENGTH = 48
+		local MAX_OUTSIDE = 80 -- 選取範圍外的既有管線，最遠找到這個距離
+		local MAX_STUB = 4 -- 支管最多幾格
+		local MAX_TRUNK_SPACING = 14 -- 主幹平均每個接口最多攤幾格
 		local freeFaces = Flow.freeFaces
+
+		-- 可以拆開重放的小管：名稱 → 等級
+		local smallTier = {}
+		for _, kind in ipairs({ "item", "fluid" }) do
+			for tier, names in ipairs(Const.FAMILIES[kind]) do
+				for _, name in ipairs(names) do
+					smallTier[name] = tier
+				end
+			end
+			for _, name in ipairs(Const.FAMILIES.long[kind]) do
+				smallTier[name] = 2
+			end
+		end
+
+		-- 本次規劃的狀態：格子上的新管、格子上的既有小管、被拆開的既有管
+		local draft
+
+		local function isLocked(name)
+			local template = Buildings.Pipes:FindFirstChild(name)
+			return template ~= nil and template:GetAttribute("ResearchLocked") == true
+		end
+
+		local function crossingName(a, b)
+			return a ~= b and "FluidPipeAndItemIntersection" or a and "FluidPipeIntersection" or "PipeIntersection"
+		end
+
+		-- 長時間規劃時讓出畫面
+		local function breathe()
+			if os.clock() - draft.slice > 0.012 then
+				task.wait()
+				draft.slice = os.clock()
+			end
+		end
+
+		local function isSmallPipe(model)
+			return model.isPipe and #model.nodes == 1 and smallTier[model.name] ~= nil and model.main ~= nil
+		end
+
+		local function isStorage(node)
+			return node.pipe and not node.input and not node.output and not node.model.isPipe and #node.faces > 2
+		end
+
+		local function faceOfPiece(piece, dir)
+			return { x = piece.x + DX[dir] * piece.sx / 2, z = piece.z + DZ[dir] * piece.sz / 2, dir = dir }
+		end
 
 		local function hasTwin(node, isFed)
 			for _, other in ipairs(node.model.nodes) do
@@ -11466,6 +11922,7 @@ function Mainfunction.SetupPipeWireEngine()
 					id = tonumber(node.model.id) or 0, members = {}, faces = {}, supply = false, demand = false,
 					items = false, needs = false, machines = {}, liquid = node.liquid, type = node.type, large = node.large,
 					picked = selected == nil, version = 0, pieces = {}, links = {}, joined = {}, sources = {},
+					surplus = 0, makers = {}, feeds = {},
 				}
 				table.insert(list, group)
 				return group
@@ -11476,14 +11933,84 @@ function Mainfunction.SetupPipeWireEngine()
 				group.picked = group.picked or (selected ~= nil and selected[node.model.instance] == true)
 				if asOutput then
 					group.supply, group.items = true, mergeItems(group.items, Recipes.itemsOf(node))
+					group.surplus += 1
+					group.makers[node.model] = true
 				else
 					group.demand, group.needs = true, mergeItems(group.needs, Recipes.itemsOf(node))
+					group.surplus -= 1
+					group.feeds[node.model] = true
 				end
+			end
+			-- 既有小管沒有開口的側面也能接：接上時把那一節拆成三通／四通
+			local function addTaps(group, node)
+				local model = node.model
+				if not isSmallPipe(model) then
+					return
+				end
+				local taken = {}
+				for _, face in ipairs(node.faces) do
+					taken[faceKey(face.x, face.z, face.dir)] = true
+				end
+				local main = model.main
+				eachCell(main.x, main.z, main.hx, main.hz, function(x, z)
+					for dir = 0, 3 do
+						local inner = (dir % 2 == 0 and main.hx or main.hz) > 1.5
+						local face = { x = x + DX[dir], z = z + DZ[dir], dir = dir }
+						if not inner and not taken[faceKey(face.x, face.z, dir)] then
+							table.insert(group.faces, { face = face, node = node, machine = false, tap = true })
+						end
+					end
+				end)
 			end
 			local function addFaces(group, node, faces)
 				for _, face in ipairs(faces) do
 					table.insert(group.faces, { face = face, node = node, machine = not node.model.isPipe })
 				end
+			end
+
+			-- 儲槽只有一個接點、四周都能接，拆成「進」與「出」兩邊：產出接進儲槽，需求從儲槽接出
+			-- 兩邊都不主動找對象，由產出或需求來接；沒選取時，空儲槽只收不送
+			local function addStorage(node, idle)
+				local contents = false
+				for _, other in ipairs(node.incoming) do
+					local feeder = groupOf[other]
+					contents = mergeItems(contents, feeder and (feeder.items or nil) or Recipes.itemsOf(other))
+				end
+				contents = contents or nil
+				local storage = { node = node, idle = idle, contents = contents, givers = {}, takers = {}, picked = selected ~= nil and selected[node.model.instance] == true }
+				-- 已經由儲槽供料、或送料進儲槽的機器
+				for _, link in ipairs({ { node.incoming, storage.givers, "makers" }, { node.outgoing, storage.takers, "feeds" } }) do
+					for _, other in ipairs(link[1]) do
+						if other.model.isPipe then
+							for machine in pairs(groupOf[other] and groupOf[other][link[3]] or {}) do
+								link[2][machine] = true
+							end
+						else
+							link[2][other.model] = true
+						end
+					end
+				end
+				local function side(asOutput)
+					local group = newGroup(node)
+					group.passive, group.storage = true, storage
+					group.picked = group.picked or storage.picked
+					group.supply, group.demand = asOutput, not asOutput
+					if asOutput then
+						group.items, group.drawn, group.makers[node.model] = contents, true, true
+					else
+						group.needs, group.filled, group.feeds[node.model] = contents, true, true
+					end
+					group.unknown = not contents and not idle
+					table.insert(group.members, node)
+					addFaces(group, node, freeFaces(node))
+					return group
+				end
+				storage.inlet = side(false)
+				if not idle or selected then
+					storage.outlet = side(true)
+					storage.inlet.mate, storage.outlet.mate = storage.outlet, storage.inlet
+				end
+				table.insert(draft.storages, storage)
 			end
 
 			local ordered = {}
@@ -11510,8 +12037,9 @@ function Mainfunction.SetupPipeWireEngine()
 							head += 1
 							table.insert(group.members, node)
 							group.picked = group.picked or (selected ~= nil and selected[node.model.instance] == true)
-							if channels[node.model][node.large] == 1 then
+							if channels[node.model][node.large] == 1 or Const.CROSSINGS[node.model.name] then
 								addFaces(group, node, freeFaces(node))
+								addTaps(group, node)
 							end
 							for _, side in ipairs({ { node.incoming, true }, { node.outgoing, false } }) do
 								for _, other in ipairs(side[1]) do
@@ -11539,7 +12067,9 @@ function Mainfunction.SetupPipeWireEngine()
 					local wanted = node.output or (node.input and not hasTwin(node, function(other)
 						return #other.incoming > 0
 					end)) or (not node.input and selected ~= nil)
-					if idle and wanted then
+					if isStorage(node) then
+						addStorage(node, idle)
+					elseif idle and wanted then
 						local group = newGroup(node)
 						table.insert(group.members, node)
 						addPort(group, node, node.output)
@@ -11562,8 +12092,26 @@ function Mainfunction.SetupPipeWireEngine()
 			return anyItem or items ~= nil or needs ~= nil
 		end
 
+		-- 機器的產物接回供應自己的那條線
+		local function feedsItself(a, b)
+			for machine in pairs(a.makers) do
+				if b.feeds[machine] then
+					return true
+				end
+			end
+			return false
+		end
+
 		local function compatible(a, b, anyItem)
 			if a.liquid ~= b.liquid or a.type ~= b.type then
+				return false
+			end
+			-- 兩邊都已知在送什麼、又完全不同時不可併管，以免混料
+			if a.items and b.items and not sharedItem(a.items, b.items, false) then
+				return false
+			end
+			-- 沒選取時，不知道裝什麼的儲槽不自動接
+			if not anyItem and (a.unknown or b.unknown) then
 				return false
 			end
 			return (not (a.supply and b.demand) or sharedItem(a.items, b.needs, anyItem))
@@ -11571,7 +12119,7 @@ function Mainfunction.SetupPipeWireEngine()
 		end
 
 		local function isBroken(group)
-			return group.supply ~= group.demand
+			return group.supply ~= group.demand and not group.passive
 		end
 
 		local function gapBetween(a, b)
@@ -11695,13 +12243,45 @@ function Mainfunction.SetupPipeWireEngine()
 			return top[2]
 		end
 
-		local function findPath(starts, goals, catalog, blocked, avoid, limit)
+		-- 這一格若是方向垂直的直管，傳回可改成交叉管的對象
+		local function crossTarget(x, z, dir, liquid)
+			local key = cellKey(x, z)
+			local piece, node = draft.pieceAt[key], draft.nodeAt[key]
+			local other
+			if piece then
+				local straight = piece.faces[(dir + 1) % 4] and piece.faces[(dir + 3) % 4] and not piece.faces[dir] and not piece.faces[opposite(dir)]
+				if not straight or piece.cross or piece.crossOf then
+					return nil
+				end
+				other = piece.liquid
+			elseif node then
+				local a, b = node.faces[1], node.faces[2]
+				if #node.faces ~= 2 or a.dir ~= opposite(b.dir) or a.dir % 2 == dir % 2 then
+					return nil
+				end
+				other = node.liquid
+			else
+				-- 既有交叉管還空著的通道可以直接穿過
+				local idle = draft.idleAt[key] and draft.idleAt[key][dir % 2]
+				return idle and idle.liquid == liquid and { idle = idle } or nil
+			end
+			local name = crossingName(other, liquid)
+			if draft.crossing[name] == nil then
+				draft.crossing[name] = Buildings.Pipes:FindFirstChild(name) ~= nil and not isLocked(name)
+			end
+			return draft.crossing[name] and { piece = piece, node = node } or nil
+		end
+
+		local function findPath(starts, goals, catalog, blocked, avoid, limit, crossLiquid)
 			local goalMap = {}
 			local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
 			local gx1, gx2, gz1, gz2 = math.huge, -math.huge, math.huge, -math.huge
 			for _, goal in ipairs(goals) do
 				local face = goal.face
-				goalMap[faceKey(face.x, face.z, opposite(face.dir))] = goal
+				local key = faceKey(face.x, face.z, opposite(face.dir))
+				if not goalMap[key] or goalMap[key].tap then
+					goalMap[key] = goal
+				end
 				gx1, gx2 = math.min(gx1, face.x), math.max(gx2, face.x)
 				gz1, gz2 = math.min(gz1, face.z), math.max(gz2, face.z)
 			end
@@ -11740,14 +12320,16 @@ function Mainfunction.SetupPipeWireEngine()
 			for _, start in ipairs(starts) do
 				local face = start.face
 				local key = faceKey(face.x, face.z, face.dir)
-				if not best[key] then
-					best[key] = 0
-					heapPush(heap, estimate(face.x, face.z), { key = key, x = face.x, z = face.z, dir = face.dir, cost = 0, length = 0, start = start })
+				local cost = start.tap and Const.TAP_COST or 0
+				if not best[key] or cost < best[key] then
+					best[key] = cost
+					heapPush(heap, cost + estimate(face.x, face.z), { key = key, x = face.x, z = face.z, dir = face.dir, cost = cost, length = 0, start = start })
 				end
 			end
 
 			while #heap > 0 do
 				local state = heapPop(heap)
+				breathe()
 				if not closed[state.key] then
 					closed[state.key] = true
 					local goal = goalMap[state.key]
@@ -11769,17 +12351,23 @@ function Mainfunction.SetupPipeWireEngine()
 						local alongX = dir % 2 == 0
 						local sx, sz = alongX and length or width, alongX and width or length
 						local extra = areaCost(cx, cz, sx / 2, sz / 2)
+						local over
+						if not extra and crossLiquid ~= nil and outDir == dir and length == 2 and width == 2 then
+							over = crossTarget(cx, cz, dir, crossLiquid)
+							extra = over and (over.idle and 0 or Const.CROSS_COST)
+						end
 						if not extra then
 							return
 						end
 						local x, z = cx + DX[outDir] * length / 2, cz + DZ[outDir] * length / 2
 						local key = faceKey(x, z, outDir)
 						local cost = state.cost + 1 + extra + (outDir ~= dir and Const.TURN_COST or 0)
+							+ (goalMap[key] and goalMap[key].tap and Const.TAP_COST or 0)
 						if not closed[key] and (not best[key] or cost < best[key]) then
 							best[key] = cost
 							heapPush(heap, cost + estimate(x, z), {
 								key = key, x = x, z = z, dir = outDir, cost = cost, length = walked, from = state,
-								piece = { x = cx, z = cz, sx = sx, sz = sz, out = outDir, faces = { [opposite(dir)] = true, [outDir] = true } },
+								piece = { x = cx, z = cz, sx = sx, sz = sz, out = outDir, over = over, faces = { [opposite(dir)] = true, [outDir] = true } },
 							})
 						end
 					end
@@ -11795,13 +12383,10 @@ function Mainfunction.SetupPipeWireEngine()
 
 		local function openFaces(piece)
 			local list = {}
-			if piece.sx == piece.sz then
+			if piece.sx == piece.sz and not piece.cross and not piece.crossOf then
 				for dir = 0, 3 do
 					if not piece.faces[dir] then
-						table.insert(list, {
-							face = { x = piece.x + DX[dir] * piece.sx / 2, z = piece.z + DZ[dir] * piece.sz / 2, dir = dir },
-							piece = piece,
-						})
+						table.insert(list, { face = faceOfPiece(piece, dir), piece = piece })
 					end
 				end
 			end
@@ -11816,9 +12401,134 @@ function Mainfunction.SetupPipeWireEngine()
 			return total
 		end
 
-		local function mergeGroups(a, b, path, start, goal, blocked)
+		-- 把一節既有管拆成一格一格的新管，原本的連線改記成規劃連線
+		local function splitNode(node)
+			if node.split then
+				return
+			end
+			local model = node.model
+			local main, group = model.main, rootOf(draft.groupOf[node])
+			local record = {
+				node = node, template = Buildings.Pipes:FindFirstChild(model.name), cframe = model.instance:GetPivot(),
+				incoming = table.clone(node.incoming), outgoing = table.clone(node.outgoing),
+			}
+			local names = Const.FAMILIES[node.liquid and "fluid" or "item"][smallTier[model.name]]
+			local pieces = {}
+			eachCell(main.x, main.z, main.hx, main.hz, function(x, z)
+				local piece = { x = x, z = z, sx = 2, sz = 2, out = 0, faces = {}, origins = { record }, liquid = node.liquid, catalog = draft.catalog(names) }
+				if main.hx > 1.5 then
+					piece.faces[0], piece.faces[2] = true, true
+				elseif main.hz > 1.5 then
+					piece.faces[1], piece.faces[3] = true, true
+				else
+					for _, face in ipairs(node.faces) do
+						piece.faces[face.dir] = true
+					end
+				end
+				table.insert(pieces, piece)
+				table.insert(group.pieces, piece)
+				draft.pieceAt[cellKey(x, z)], draft.nodeAt[cellKey(x, z)] = piece, nil
+			end)
+			node.split = pieces
+
+			local forward = 0
+			local function attach(other, incoming)
+				local touching = {}
+				for _, sibling in ipairs(other.model.nodes) do
+					for _, face in ipairs(sibling.faces) do
+						touching[faceKey(face.x, face.z, opposite(face.dir))] = face
+					end
+				end
+				local best, bestFace, bestDistance
+				for _, piece in ipairs(pieces) do
+					for dir in pairs(piece.faces) do
+						local face = faceOfPiece(piece, dir)
+						local match = touching[faceKey(face.x, face.z, dir)]
+						local distance = match and -1 or math.sqrt((face.x - other.position.X) ^ 2 + (face.z - other.position.Z) ^ 2)
+						if not best or distance < bestDistance then
+							best, bestFace, bestDistance = piece, match or { x = face.x, z = face.z, dir = opposite(dir) }, distance
+						end
+					end
+				end
+				local ref = { node = other, model = other.model, face = bestFace }
+				table.insert(group.links, incoming and { from = ref, to = best } or { from = best, to = ref })
+				local list = incoming and other.outgoing or other.incoming
+				local index = table.find(list, node)
+				if index then
+					table.remove(list, index)
+				end
+				if #pieces > 1 then
+					forward += (best == pieces[1]) == incoming and 1 or -1
+				end
+			end
+			for _, other in ipairs(record.incoming) do
+				attach(other, true)
+			end
+			for _, other in ipairs(record.outgoing) do
+				attach(other, false)
+			end
+			for index = 2, #pieces do
+				local first, second = pieces[index - 1], pieces[index]
+				table.insert(group.links, forward >= 0 and { from = first, to = second } or { from = second, to = first })
+			end
+			table.clear(node.incoming)
+			table.clear(node.outgoing)
+			draft.scan.models[model.id], draft.scan.byInstance[model.instance] = nil, nil
+			table.insert(draft.removed, record)
+		end
+
+		-- 連線端點若指向已拆開的管，改指向實際相接的那一格
+		local function resolveRef(ref)
+			if not ref.node or not ref.node.split then
+				return ref
+			end
+			local best, bestDistance
+			for _, piece in ipairs(ref.node.split) do
+				for dir in pairs(piece.faces) do
+					local face = faceOfPiece(piece, dir)
+					local distance = math.abs(face.x - ref.face.x) + math.abs(face.z - ref.face.z) + (dir == ref.face.dir and 0 or 0.5)
+					if not best or distance < bestDistance then
+						best, bestDistance = piece, distance
+					end
+				end
+			end
+			return best
+		end
+
+		-- 規劃途中被拆開、接走或改成交叉的開口要先更新
+		local function liveFaces(list)
+			local live = {}
+			for _, entry in ipairs(list) do
+				if entry.tap and entry.node.split then
+					entry.tap, entry.piece = nil, draft.pieceAt[cellKey(entry.face.x - DX[entry.face.dir], entry.face.z - DZ[entry.face.dir])]
+				end
+				local piece = entry.piece
+				if not piece or not (piece.cross or piece.crossOf or piece.faces[entry.face.dir]) then
+					table.insert(live, entry)
+				end
+			end
+			return live
+		end
+
+		local function mergeGroups(a, b, path, start, goal, blocked, catalog)
+			for _, piece in ipairs(path) do
+				if piece.over and not piece.over.idle then
+					if piece.over.node then
+						splitNode(piece.over.node)
+					end
+					local host = draft.pieceAt[cellKey(piece.x, piece.z)]
+					host.cross, piece.crossOf = piece, host
+					draft.crossings += 1
+				end
+			end
+			for _, entry in ipairs({ start, goal }) do
+				if entry.tap then
+					splitNode(entry.node)
+					entry.tap, entry.piece = nil, draft.pieceAt[cellKey(entry.face.x - DX[entry.face.dir], entry.face.z - DZ[entry.face.dir])]
+				end
+			end
 			local function refOf(entry)
-				return entry.piece or { node = entry.node, model = entry.node.model }
+				return entry.piece or { node = entry.node, model = entry.node.model, face = entry.face }
 			end
 			local first, last = refOf(start), refOf(goal)
 			for _, list in ipairs({ "members", "pieces", "links", "sources" }) do
@@ -11826,7 +12536,7 @@ function Mainfunction.SetupPipeWireEngine()
 					table.insert(a[list], value)
 				end
 			end
-			for _, map in ipairs({ "joined", "machines" }) do
+			for _, map in ipairs({ "joined", "machines", "makers", "feeds" }) do
 				for key, value in pairs(b[map]) do
 					a[map][key] = value
 				end
@@ -11846,9 +12556,25 @@ function Mainfunction.SetupPipeWireEngine()
 			end
 			local previous = first
 			for _, piece in ipairs(path) do
-				eachCell(piece.x, piece.z, piece.sx / 2, piece.sz / 2, function(x, z)
-					blocked[cellKey(x, z)] = true
-				end)
+				local idle = piece.over and piece.over.idle
+				if idle then
+					local entry, exit = faceOfPiece(piece, opposite(piece.out)), faceOfPiece(piece, piece.out)
+					link(previous, { node = idle, model = idle.model, face = entry })
+					previous = { node = idle, model = idle.model, face = exit }
+					draft.idleAt[cellKey(piece.x, piece.z)][piece.out % 2] = nil
+					table.insert(a.members, idle)
+					draft.groupOf[idle].parent = a
+					continue
+				end
+				piece.liquid, piece.catalog = a.liquid, catalog
+				if not piece.crossOf then
+					eachCell(piece.x, piece.z, piece.sx / 2, piece.sz / 2, function(x, z)
+						blocked[cellKey(x, z)] = true
+					end)
+					if piece.sx == 2 and piece.sz == 2 then
+						draft.pieceAt[cellKey(piece.x, piece.z)] = piece
+					end
+				end
 				table.insert(a.pieces, piece)
 				link(previous, piece)
 				previous = piece
@@ -11867,7 +12593,7 @@ function Mainfunction.SetupPipeWireEngine()
 					for _, ref in ipairs({ start, goal }) do
 						used = used or (entry.machine and entry.node == ref.node and entry.node.input)
 					end
-					if not used and not entry.piece then
+					if not used and not entry.piece and not (entry.tap and entry.node.split) then
 						table.insert(faces, entry)
 					end
 				end
@@ -11884,14 +12610,32 @@ function Mainfunction.SetupPipeWireEngine()
 			if b.demand then
 				a.needs, a.demand = mergeItems(a.needs, b.needs), true
 			end
+			a.surplus += b.surplus
+			a.picked = a.picked or b.picked
+			a.passive = nil
+			a.drawn, a.filled = a.drawn or b.drawn, a.filled or b.filled
+			-- 儲槽一邊接上後，另一邊就知道裡面裝什麼
+			for _, side in ipairs({ a, b }) do
+				local mate = side.mate
+				if mate then
+					side.mate = nil
+					if mate.supply and mate.items == nil then
+						mate.items = a.items or nil
+					elseif mate.demand and mate.needs == nil then
+						mate.needs = a.needs or nil
+					end
+					mate.version += 1
+				end
+			end
+			a.fresh = true
 			a.version += 1
 			b.parent = a
 		end
 
-		local function pipeFaces(group)
+		local function pipeFaces(group, withTaps, withStorage)
 			local list = {}
 			for _, entry in ipairs(group.faces) do
-				if not entry.machine then
+				if withStorage and entry.machine and isStorage(entry.node) or not entry.machine and (withTaps or not entry.tap) then
 					table.insert(list, entry)
 				end
 			end
@@ -11909,7 +12653,9 @@ function Mainfunction.SetupPipeWireEngine()
 							for _, fb in ipairs(pipeFaces(b)) do
 								local gap = facingGap(fa.face, fb.face, catalogOf(a).width)
 								local working = a.supply and a.demand and b.supply and b.demand
-								local fits = gap and gap <= (working and MAX_GAP_WORKING or MAX_GAP) and (gap > 0 or not working)
+								-- 兩邊各自都通時，沒有選取就只補一節的缺口，避免把平行的獨立產線併在一起
+								local reach = not working and MAX_GAP or anyItem and MAX_GAP_WORKING or 2
+								local fits = gap and gap <= reach and (gap > 0 or not working)
 								if fits and (not best or gap < best.gap) then
 									local path = findPath({ fa }, { fb }, catalogOf(a), blocked, {}, gap)
 									if path and pathLength(path) <= gap then
@@ -11935,6 +12681,13 @@ function Mainfunction.SetupPipeWireEngine()
 			for _, gap in ipairs(gaps) do
 				local a, b = rootOf(gap.a), rootOf(gap.b)
 				local useful = (gap.a.supply or gap.a.demand or partners[gap.a] > 1) and (gap.b.supply or gap.b.demand or partners[gap.b] > 1)
+				-- 已經通的線不必去接沒用到的殘管
+				local function idleWith(x, y)
+					return not x.supply and not x.demand and y.supply and y.demand
+				end
+				if not anyItem and (idleWith(gap.a, gap.b) or idleWith(gap.b, gap.a)) then
+					useful = false
+				end
 				if a ~= b and useful and compatible(a, b, anyItem) then
 					local fa, fb = gap.fa, gap.fb
 					local lean = (gap.a.supply and 1 or 0) - (gap.a.demand and 1 or 0) - (gap.b.supply and 1 or 0) + (gap.b.demand and 1 or 0)
@@ -11958,7 +12711,7 @@ function Mainfunction.SetupPipeWireEngine()
 					end
 					local path, start, goal = findPath(starts, goals, catalogOf(a), blocked, {}, gap.gap)
 					if path and start and goal then
-						mergeGroups(a, b, path, start, goal, blocked)
+						mergeGroups(a, b, path, start, goal, blocked, catalogOf(a))
 					end
 				end
 			end
@@ -11966,21 +12719,111 @@ function Mainfunction.SetupPipeWireEngine()
 
 		function Planner.connectBroken(groups, catalogOf, blocked, anyItem)
 			local cache, hopeless, lonely = {}, {}, {}
+			local outside, direct = false, false
+			-- 從儲槽取料的機器，產物不送回同一個儲槽（含已通往儲槽的管線），以免混料
+			local function recirculates(from, to)
+				for _, storage in ipairs(draft.storages) do
+					local model = storage.node.model
+					local inlet, outlet = rootOf(storage.inlet), storage.outlet and rootOf(storage.outlet)
+					if to.feeds[model] then
+						for machine in pairs(from.makers) do
+							if storage.takers[machine] or outlet and outlet.feeds[machine] then
+								return true
+							end
+						end
+					end
+					if from.makers[model] then
+						for machine in pairs(to.feeds) do
+							if storage.givers[machine] or inlet.makers[machine] then
+								return true
+							end
+						end
+					end
+				end
+				return false
+			end
+			-- 已在使用的儲槽只收同種機器的產物，或確定完全同料的產物：多配方機器的產物清單重疊不代表實際同料
+			local function contaminates(from, to)
+				for _, storage in ipairs(draft.storages) do
+					if not storage.idle and from.items and to.feeds[storage.node.model] and not from.makers[storage.node.model] then
+						local sameKind = false
+						for machine in pairs(from.makers) do
+							for giver in pairs(storage.givers) do
+								sameKind = sameKind or giver.name == machine.name
+							end
+						end
+						local certain = storage.contents ~= nil
+						for name in pairs(storage.contents or {}) do
+							certain = certain and from.items[name] == true
+						end
+						if not sameKind and not certain then
+							return true
+						end
+					end
+				end
+				return false
+			end
+			-- 選取範圍內有合用的儲槽時，產出與需求不直接相連，改經過儲槽
+			local function viaStorage(from, to)
+				if direct or not anyItem or from.drawn or to.filled then
+					return false
+				end
+				for _, storage in ipairs(draft.storages) do
+					local node, outlet = storage.node, storage.outlet
+					if storage.picked and outlet and node.liquid == from.liquid and node.type == from.type
+						and (storage.idle or from.items and outlet.items)
+						and not recirculates(from, rootOf(storage.inlet)) and not contaminates(from, rootOf(storage.inlet)) and not recirculates(rootOf(outlet), to)
+						and sharedItem(from.items or nil, outlet.items, true) and sharedItem(outlet.items or from.items or nil, to.needs or nil, true) then
+						return true
+					end
+				end
+				return false
+			end
+			-- 已無人來接的儲槽改為主動找對象：沒接過的先接上供應，多個儲槽再一起併入需求端
+			local function wakeStorages(roots)
+				local woke = false
+				for _, storage in ipairs(draft.storages) do
+					local inlet, outlet = storage.inlet, storage.outlet
+					if storage.picked and storage.idle and inlet.passive and not inlet.parent and not (outlet and (outlet.parent or outlet.fresh)) then
+						inlet.passive, woke = nil, true
+					elseif storage.picked and storage.idle and outlet and outlet.passive and not outlet.parent and (inlet.parent or inlet.fresh) then
+						for _, other in ipairs(roots) do
+							if other.drawn and other.demand and other ~= outlet and compatible(outlet, other, anyItem) then
+								outlet.passive, woke = nil, true
+								break
+							end
+						end
+					end
+				end
+				return woke
+			end
+			-- 選取範圍外只接已知送什麼、而且相同的既有管線
+			local function reachable(a, b)
+				if a.picked and b.picked then
+					return compatible(a, b, anyItem)
+				end
+				return (b.items ~= nil or b.needs ~= nil) and compatible(a, b, false) and gapBetween(a.faces, b.faces) <= MAX_OUTSIDE
+			end
 			local function bestFor(roots)
 				local pairsList = {}
 				for _, a in ipairs(roots) do
-					if isBroken(a) then
+					if a.picked and isBroken(a) then
 						local any = false
 						for _, b in ipairs(roots) do
 							local complement = a.supply and b.demand or a.demand and b.supply
+							if complement and a ~= b then
+								local from, to = a.supply and a or b, a.supply and b or a
+								complement = not viaStorage(from, to) and not recirculates(from, to) and not contaminates(from, to)
+							end
 							local sameMachine = false
 							for machine in pairs(isBroken(b) and a.machines or {}) do
 								sameMachine = sameMachine or b.machines[machine] == true
 							end
-							if a ~= b and complement and not sameMachine and not (a.demand and isBroken(b)) and compatible(a, b, anyItem) then
+							sameMachine = sameMachine or feedsItself(a, b) or feedsItself(b, a)
+							if a ~= b and complement and not sameMachine and not (a.demand and isBroken(b)) and reachable(a, b) then
 								any = true
 								local from, to = a.supply and a or b, a.supply and b or a
-								local starts, goals = from.faces, (isBroken(a) and isBroken(b)) and to.faces or a.supply and pipeFaces(to) or to.faces
+								local starts, goals = from.faces, (to.passive or isBroken(a) and isBroken(b)) and to.faces or a.supply and pipeFaces(to, true, true) or to.faces
 								local known = cache[from] and cache[from][to]
 								if known and known.from == from.version and known.to == to.version then
 									if known.length then
@@ -11990,7 +12833,7 @@ function Mainfunction.SetupPipeWireEngine()
 									local gap = gapBetween(starts, goals)
 									table.insert(pairsList, { from, to, starts, goals, gap, gap })
 								end
-							elseif a ~= b and complement and a.demand and isBroken(b) and not sameMachine and compatible(a, b, anyItem) then
+							elseif a ~= b and complement and a.demand and isBroken(b) and not sameMachine and reachable(a, b) then
 								any = true
 							end
 						end
@@ -11998,8 +12841,9 @@ function Mainfunction.SetupPipeWireEngine()
 					end
 				end
 				for _, pair in ipairs(pairsList) do
-					pair[7] = (isBroken(pair[1]) and isBroken(pair[2])) and 0 or 1
-					pair[8] = pair[7] == 0 and pair[6] or pair[6] * 2 + 6
+					local direct = (pair[1].passive or isBroken(pair[1])) and (pair[2].passive or isBroken(pair[2]))
+					pair[7] = direct and 0 or 1
+					pair[8] = direct and pair[6] or pair[6] * 2 + 6
 				end
 				table.sort(pairsList, function(x, y)
 					if x[8] ~= y[8] then
@@ -12023,8 +12867,8 @@ function Mainfunction.SetupPipeWireEngine()
 							end
 						end
 					end
-					local limit = pair[5] * 2 + 40
-					local path, start, goal = findPath(pair[3], pair[4], catalogOf(from), blocked, avoid, limit)
+					local limit = pair[5] * 1.6 + 32
+					local path, start, goal = findPath(liveFaces(pair[3]), liveFaces(pair[4]), catalogOf(from), blocked, avoid, limit, from.liquid)
 					local length = path and pathLength(path) or nil
 					cache[from] = cache[from] or {}
 					cache[from][to] = { from = from.version, to = to.version, length = length, gap = pair[5] }
@@ -12040,26 +12884,399 @@ function Mainfunction.SetupPipeWireEngine()
 			while true do
 				local roots = {}
 				for _, group in ipairs(groups) do
-					if not group.parent and group.picked then
+					if not group.parent and (group.picked or outside and not isBroken(group)) then
 						table.insert(roots, group)
 					end
 				end
 				local best = bestFor(roots)
+				if not best and anyItem and not direct then
+					direct = true
+					continue
+				end
+				if not best and wakeStorages(roots) then
+					continue
+				end
+				if not best and anyItem and not outside then
+					-- 選取範圍內都配完了，剩下的再找附近既有的同料管線
+					outside = true
+					continue
+				end
 				if not best then
 					for _, group in ipairs(roots) do
-						if isBroken(group) and #group.faces > 0 then
+						local storage = group.storage
+						local settled = storage and (rootOf(storage.inlet).fresh or storage.outlet and rootOf(storage.outlet).fresh)
+						if group.picked and isBroken(group) and not settled and #group.faces > 0 then
 							table.insert(lonely[group] and hopeless or cache, group)
 						end
 					end
 					break
 				end
-				mergeGroups(best.from, best.to, best.path, best.start, best.goal, blocked)
+				mergeGroups(best.from, best.to, best.path, best.start, best.goal, blocked, catalogOf(best.from))
 			end
 			local failed = {}
 			for _, group in ipairs(cache) do
 				table.insert(failed, group)
 			end
 			return failed, hopeless
+		end
+
+		-- 把同料的機器接口分組；兩邊配方都已知又相容的產出與需求算同一組
+		local function portClusters(groups)
+			local classes, order = {}, {}
+			local hasStorage = false
+			for _, storage in ipairs(draft.storages) do
+				hasStorage = hasStorage or storage.picked
+			end
+			for _, group in ipairs(groups) do
+				local node = group.members[1]
+				if group.picked and not group.parent and not group.passive and not group.large and node and not node.model.isPipe then
+					local key = node.model.name .. "|" .. node.name
+					if not classes[key] then
+						classes[key] = { machine = node.model.name, sample = group, list = {} }
+						table.insert(order, classes[key])
+					end
+					table.insert(classes[key].list, group)
+				end
+			end
+			for i, a in ipairs(order) do
+				for j = i + 1, #order do
+					local b = order[j]
+					local from, to = a.sample, b.sample
+					if from.demand then
+						from, to = to, from
+					end
+					if a.machine ~= b.machine and from.supply and to.demand and from.items and to.needs and compatible(from, to, false) and not hasStorage then
+						local first, second = rootOf(a), rootOf(b)
+						if first ~= second then
+							second.parent = first
+							for _, group in ipairs(second.list) do
+								table.insert(first.list, group)
+							end
+						end
+					end
+				end
+			end
+			local clusters = {}
+			for _, class in ipairs(order) do
+				if not class.parent and #class.list >= 3 then
+					table.insert(clusters, class.list)
+				end
+			end
+			return clusters
+		end
+
+		-- 找一條直線主幹，讓最多接口能用短支管直接接上
+		local function bestTrunk(cluster, blocked, liquid)
+			local lines = {}
+			local function passable(x, z, dir)
+				return not blocked[cellKey(x, z)] or crossTarget(x, z, dir, liquid) ~= nil
+			end
+			for _, group in ipairs(cluster) do
+				for _, entry in ipairs(group.parent and {} or group.faces) do
+					local face = entry.face
+					local x, z = face.x + DX[face.dir], face.z + DZ[face.dir]
+					for length = 0, MAX_STUB - 1 do
+						local cx, cz = x + DX[face.dir] * 2 * length, z + DZ[face.dir] * 2 * length
+						if not blocked[cellKey(cx, cz)] then
+							local alongX = face.dir % 2 == 1
+							local id = (alongX and "x" or "z") .. (alongX and cz or cx)
+							lines[id] = lines[id] or { alongX = alongX, at = alongX and cz or cx, ports = {} }
+							local ports = lines[id].ports
+							if not ports[group] or ports[group].length > length then
+								ports[group] = { group = group, entry = entry, length = length, at = alongX and cx or cz }
+							end
+						elseif not passable(cx, cz, face.dir) then
+							break
+						end
+					end
+				end
+			end
+			local best
+			local function consider(line, run, cost)
+				if #run < 3 or cost / #run > MAX_TRUNK_SPACING then
+					return
+				end
+				if not best or #run > #best.run or #run == #best.run and cost < best.cost then
+					best = { line = line, run = run, cost = cost }
+				end
+			end
+			for _, line in pairs(lines) do
+				breathe()
+				local ports = {}
+				for _, port in pairs(line.ports) do
+					table.insert(ports, port)
+				end
+				table.sort(ports, function(a, b)
+					if a.at ~= b.at then
+						return a.at < b.at
+					end
+					return a.group.id < b.group.id
+				end)
+				local run, cost = {}, 0
+				for _, port in ipairs(ports) do
+					local previous = run[#run]
+					if previous then
+						local open = port.at - previous.at <= MAX_TRUNK_SPACING * 4
+							and not (port.at == previous.at and port.entry.face.dir == previous.entry.face.dir)
+						for at = previous.at + 2, port.at - 2, 2 do
+							if not open then
+								break
+							end
+							open = passable(line.alongX and at or line.at, line.alongX and line.at or at, line.alongX and 0 or 1)
+						end
+						if open then
+							cost += (port.at - previous.at) / 2
+						else
+							consider(line, run, cost)
+							run, cost = {}, 0
+						end
+					end
+					table.insert(run, port)
+					cost += port.length
+				end
+				consider(line, run, cost)
+			end
+			return best
+		end
+
+		-- 沿指定格子鋪一段管
+		local function layCells(cells, startDir, goalFace, liquid, blocked)
+			local path, dir = {}, startDir
+			for index, cell in ipairs(cells) do
+				local following = cells[index + 1]
+				local out = opposite(goalFace.dir)
+				if following then
+					local dx, dz = following[1] - cell[1], following[2] - cell[2]
+					out = dx > 0 and 0 or dx < 0 and 2 or dz > 0 and 1 or 3
+				end
+				local over
+				if blocked[cellKey(cell[1], cell[2])] then
+					over = out == dir and crossTarget(cell[1], cell[2], dir, liquid) or nil
+					if not over then
+						return nil
+					end
+				end
+				table.insert(path, { x = cell[1], z = cell[2], sx = 2, sz = 2, out = out, over = over, faces = { [opposite(dir)] = true, [out] = true } })
+				dir = out
+			end
+			return path
+		end
+
+		function Planner.trunks(groups, catalogOf, blocked)
+			for _, cluster in ipairs(portClusters(groups)) do
+				local liquid = cluster[1].liquid
+				while true do
+					local trunk = bestTrunk(cluster, blocked, liquid)
+					if not trunk then
+						break
+					end
+					local line = trunk.line
+					local function cellAt(at)
+						return line.alongX and { at, line.at } or { line.at, at }
+					end
+					-- 從主幹往接口走的支管格子（不含主幹那一格）
+					local function stub(port)
+						local cells, face = {}, port.entry.face
+						for length = port.length - 1, 0, -1 do
+							table.insert(cells, { face.x + DX[face.dir] * (1 + 2 * length), face.z + DZ[face.dir] * (1 + 2 * length) })
+						end
+						return cells
+					end
+					local laid = false
+					local previous = trunk.run[1]
+					for index = 2, #trunk.run do
+						local port = trunk.run[index]
+						local from, to = rootOf(previous.group), rootOf(port.group)
+						local cells, start = {}, nil
+						if index == 2 then
+							start = previous.entry
+							local back = stub(previous)
+							for i = #back, 1, -1 do
+								table.insert(cells, back[i])
+							end
+							table.insert(cells, cellAt(previous.at))
+						else
+							local corner = cellAt(previous.at)
+							local piece = draft.pieceAt[cellKey(corner[1], corner[2])]
+							local dir = port.at > previous.at and (line.alongX and 0 or 1) or opposite(port.entry.face.dir)
+							start = { face = faceOfPiece(piece, dir), piece = piece }
+						end
+						for at = previous.at + 2, port.at, 2 do
+							table.insert(cells, cellAt(at))
+						end
+						for _, cell in ipairs(stub(port)) do
+							table.insert(cells, cell)
+						end
+						local path = layCells(cells, start.face.dir, port.entry.face, liquid, blocked)
+						if not path or from == to then
+							break
+						end
+						mergeGroups(from, to, path, start, port.entry, blocked, catalogOf(from))
+						laid, previous = true, port
+					end
+					if not laid then
+						break
+					end
+				end
+			end
+		end
+
+		-- 同料的新管網併成一條共用管，產量才能互相支援；由近到遠逐一相連
+		function Planner.share(groups, catalogOf, blocked)
+			local function overlap(a, b)
+				return a and b and sharedItem(a, b, false) or (a == nil and b == nil)
+			end
+			local rejected = {}
+			while true do
+				local options = {}
+				for i, a in ipairs(groups) do
+					for j = i + 1, #groups do
+						local b = groups[j]
+						if a.fresh and b.fresh and not a.parent and not b.parent and a.supply and a.demand and b.supply and b.demand
+							and not feedsItself(a, b) and not feedsItself(b, a) and compatible(a, b, false) and overlap(a.items, b.items) and overlap(a.needs, b.needs) then
+							local from, to = a, b
+							if b.surplus > a.surplus then
+								from, to = b, a
+							end
+							local starts, goals = liveFaces(from.faces), liveFaces(pipeFaces(to, true))
+							if #goals == 0 then
+								from, to = to, from
+								starts, goals = liveFaces(from.faces), liveFaces(pipeFaces(to, true))
+							end
+							local id = string.format("%d:%d:%d:%d", i, a.version, j, b.version)
+							if #starts > 0 and #goals > 0 and not rejected[id] then
+								table.insert(options, { from = from, to = to, starts = starts, goals = goals, gap = gapBetween(starts, goals), id = id })
+							end
+						end
+					end
+				end
+				table.sort(options, function(x, y)
+					return x.gap < y.gap
+				end)
+				local joined = false
+				for _, option in ipairs(options) do
+					if option.gap > MAX_SHARE_LENGTH then
+						break
+					end
+					local catalog = catalogOf(option.from)
+					local path, start, goal = findPath(option.starts, option.goals, catalog, blocked, {}, MAX_SHARE_LENGTH, option.from.liquid)
+					if path and start and goal then
+						mergeGroups(option.from, option.to, path, start, goal, blocked, catalog)
+						joined = true
+						break
+					end
+					rejected[option.id] = true
+				end
+				if not joined then
+					return
+				end
+			end
+		end
+
+		local function directionOf(link)
+			local from, to = link.from, link.to
+			if from.node and from.face then
+				return from.face.dir
+			elseif to.node and to.face then
+				return opposite(to.face.dir)
+			end
+			local a, b = from.node and { x = from.node.position.X, z = from.node.position.Z } or from, to.node and { x = to.node.position.X, z = to.node.position.Z } or to
+			local dx, dz = b.x - a.x, b.z - a.z
+			if math.abs(dx) >= math.abs(dz) then
+				return dx >= 0 and 0 or 2
+			end
+			return dz >= 0 and 1 or 3
+		end
+
+		-- 直管正面對準最後決定的流向
+		local function faceFlow(route)
+			local aimed = {}
+			for _, link in ipairs(route.links) do
+				local dir = directionOf(link)
+				if not link.from.node then
+					link.from.out, aimed[link.from] = dir, true
+				end
+				if not link.to.node and not aimed[link.to] then
+					link.to.out = dir
+				end
+			end
+		end
+
+		-- 同向相連的短直管併成長管，少放幾次、少接幾條
+		local function joinStraights(route, longCatalog)
+			if not longCatalog then
+				return
+			end
+			local incoming, outgoing = {}, {}
+			for _, link in ipairs(route.links) do
+				incoming[link.to], outgoing[link.from] = incoming[link.to] or {}, outgoing[link.from] or {}
+				table.insert(incoming[link.to], link)
+				table.insert(outgoing[link.from], link)
+			end
+			local function plain(piece)
+				if piece.node or piece.cross or piece.crossOf or piece.sx ~= 2 or piece.sz ~= 2 or piece.catalog.tier ~= 2 then
+					return false
+				end
+				local count = 0
+				for _ in pairs(piece.faces) do
+					count += 1
+				end
+				return count == 2 and piece.faces[piece.out] and piece.faces[opposite(piece.out)]
+					and incoming[piece] ~= nil and #incoming[piece] == 1 and outgoing[piece] ~= nil and #outgoing[piece] == 1
+			end
+			local function follows(a, b)
+				return plain(a) and plain(b) and a.out == b.out
+			end
+			local replaced, dropped, merged = {}, {}, {}
+			for _, first in ipairs(route.pieces) do
+				if plain(first) and not follows(incoming[first][1].from, first) then
+					local run = { first }
+					while follows(run[#run], outgoing[run[#run]][1].to) do
+						table.insert(run, outgoing[run[#run]][1].to)
+					end
+					local index = 1
+					while index < #run do
+						local left = #run - index + 1
+						local cells = left >= 4 and longCatalog.lengths[8] and 4 or left >= 2 and longCatalog.lengths[4] and 2 or 1
+						if cells > 1 then
+							local head, tail = run[index], run[index + cells - 1]
+							local alongX = first.out % 2 == 0
+							local long = {
+								x = (head.x + tail.x) / 2, z = (head.z + tail.z) / 2, out = first.out, origins = {},
+								sx = alongX and cells * 2 or 2, sz = alongX and 2 or cells * 2,
+								faces = { [first.out] = true, [opposite(first.out)] = true }, liquid = first.liquid, catalog = longCatalog,
+							}
+							for offset = 0, cells - 1 do
+								local piece = run[index + offset]
+								replaced[piece] = long
+								for _, origin in ipairs(piece.origins or {}) do
+									if not table.find(long.origins, origin) then
+										table.insert(long.origins, origin)
+									end
+								end
+								if offset < cells - 1 then
+									dropped[outgoing[piece][1]] = true
+								end
+							end
+							table.insert(merged, long)
+						end
+						index += cells
+					end
+				end
+			end
+			for _, piece in ipairs(route.pieces) do
+				if not replaced[piece] then
+					table.insert(merged, piece)
+				end
+			end
+			local links = {}
+			for _, link in ipairs(route.links) do
+				if not dropped[link] then
+					link.from, link.to = replaced[link.from] or link.from, replaced[link.to] or link.to
+					table.insert(links, link)
+				end
+			end
+			route.pieces, route.links = merged, links
 		end
 
 		local function wrongFacing(graph)
@@ -12081,11 +13298,6 @@ function Mainfunction.SetupPipeWireEngine()
 				end
 			end
 			return list
-		end
-
-		local function isLocked(name)
-			local template = Buildings.Pipes:FindFirstChild(name)
-			return template ~= nil and template:GetAttribute("ResearchLocked") == true
 		end
 
 		function Planner.retier(plan, scan, selected, tier)
@@ -12124,7 +13336,7 @@ function Mainfunction.SetupPipeWireEngine()
 			end)
 		end
 
-		function Planner.build(selected, tier, retier)
+		local function attempt(selected, tier, retier, shared, trunkFirst)
 			local scan = World.scan()
 			local limits = workspace:FindFirstChild("Limits")
 			if limits and limits:IsA("BasePart") then
@@ -12140,11 +13352,39 @@ function Mainfunction.SetupPipeWireEngine()
 			local plan = {
 				routes = {}, unmatched = {}, failed = {}, reversals = {},
 				pieceCount = 0, linkCount = 0, price = 0, locked = {},
-				retiered = 0, lockedTier = 0, unusual = 0,
+				retiered = 0, lockedTier = 0, unusual = 0, crossings = 0, removed = {},
 			}
 			local anyItem = selected ~= nil
+			draft = { storages = {}, slice = os.clock() }
 			local groups, groupOf = Planner.groups(scan, selected)
 			local catalogs = {}
+			local function catalogFor(names)
+				if not catalogs[names] then
+					catalogs[names] = Planner.catalog(names)
+					catalogs[names].tier = smallTier[names[1]]
+				end
+				return catalogs[names]
+			end
+			draft = {
+				scan = scan, groupOf = groupOf, pieceAt = {}, nodeAt = {}, idleAt = {}, crossing = {}, removed = plan.removed,
+				crossings = 0, catalog = catalogFor, slice = draft.slice, storages = draft.storages,
+			}
+			for _, model in pairs(scan.models) do
+				if isSmallPipe(model) then
+					local main = model.main
+					eachCell(main.x, main.z, main.hx, main.hz, function(x, z)
+						draft.nodeAt[cellKey(x, z)] = model.nodes[1]
+					end)
+				elseif Const.CROSSINGS[model.name] and #model.nodes == 2 then
+					local idle = {}
+					for _, node in ipairs(model.nodes) do
+						if #node.incoming + #node.outgoing == 0 then
+							idle[node.faces[1].dir % 2] = node
+						end
+					end
+					draft.idleAt[cellKey(math.round(model.main.x), math.round(model.main.z))] = idle
+				end
+			end
 			local function catalogOf(group)
 				local kind = group.liquid and "fluid" or "item"
 				local names = group.large and Const.FAMILIES.large or Const.FAMILIES[kind][tier]
@@ -12152,11 +13392,17 @@ function Mainfunction.SetupPipeWireEngine()
 					names = Const.FAMILIES[kind][1]
 					plan.downgraded = group.liquid and "流體" or "物品"
 				end
-				catalogs[names] = catalogs[names] or Planner.catalog(names)
-				return catalogs[names]
+				return catalogFor(names)
 			end
 			Planner.closeGaps(groups, catalogOf, scan.blocked, anyItem)
+			if trunkFirst then
+				Planner.trunks(groups, catalogOf, scan.blocked)
+			end
 			local failed, hopeless = Planner.connectBroken(groups, catalogOf, scan.blocked, anyItem)
+			if shared and selected then
+				Planner.share(groups, catalogOf, scan.blocked)
+			end
+			plan.crossings = draft.crossings
 
 			for _, side in ipairs({ { failed, plan.failed }, { hopeless, plan.unmatched } }) do
 				for _, group in ipairs(side[1]) do
@@ -12178,7 +13424,10 @@ function Mainfunction.SetupPipeWireEngine()
 
 			local routes = {}
 			for _, group in ipairs(groups) do
-				if not group.parent and #group.links > 0 then
+				if not group.parent and (#group.links > 0 or #group.pieces > 0) then
+					for _, link in ipairs(group.links) do
+						link.from, link.to = resolveRef(link.from), resolveRef(link.to)
+					end
 					table.insert(routes, {
 						net = { sources = group.sources }, liquid = group.liquid, pieces = group.pieces, links = group.links,
 						joined = group.joined, catalog = catalogOf(group),
@@ -12201,25 +13450,63 @@ function Mainfunction.SetupPipeWireEngine()
 				plan.price += tonumber(item.template:GetAttribute("Price")) or 0
 			end
 			for _, route in ipairs(routes) do
+				faceFlow(route)
+				local longNames = {}
+				for _, name in ipairs(route.catalog.width == 2 and Const.FAMILIES.long[route.liquid and "fluid" or "item"] or {}) do
+					if Buildings.Pipes:FindFirstChild(name) and not isLocked(name) then
+						table.insert(longNames, name)
+					end
+				end
+				joinStraights(route, #longNames > 0 and Planner.catalog(longNames) or nil)
 				for _, piece in ipairs(route.pieces) do
-					local entry, turn, shape = pickTemplate(route.catalog, piece)
-					if not entry then
-						error("沒有符合這個形狀的管件", 0)
-					end
-					piece.template = entry.template
-					piece.cframe = CFrame.new(piece.x - shape.x, Const.GROUND_Y, piece.z - shape.z) * CFrame.Angles(0, turn * math.pi / 2, 0)
-					plan.price += entry.price
-					if isLocked(entry.name) then
-						plan.locked[entry.name] = true
+					if piece.cross then
+						local name = crossingName(piece.liquid, piece.cross.liquid)
+						piece.template = Buildings.Pipes:FindFirstChild(name)
+						piece.cframe = CFrame.new(piece.x, Const.GROUND_Y, piece.z)
+						plan.price += tonumber(piece.template:GetAttribute("Price")) or 0
+						plan.pieceCount += 1
+					elseif not piece.crossOf then
+						local entry, turn, shape = pickTemplate(piece.catalog, piece)
+						if not entry then
+							error("沒有符合這個形狀的管件", 0)
+						end
+						piece.template = entry.template
+						piece.cframe = CFrame.new(piece.x - shape.x, Const.GROUND_Y, piece.z - shape.z) * CFrame.Angles(0, turn * math.pi / 2, 0)
+						plan.price += entry.price
+						plan.pieceCount += 1
+						if isLocked(entry.name) then
+							plan.locked[entry.name] = true
+						end
 					end
 				end
-				plan.pieceCount += #route.pieces
 				plan.linkCount += #route.links
-				if #route.links > 0 then
-					table.insert(plan.routes, route)
-				end
+				table.insert(plan.routes, route)
 			end
 			return plan
+		end
+
+		-- 共用管時比較「就近逐一接」與「先鋪主幹」，取問題最少、用料最省的
+		function Planner.build(selected, tier, retier, shared)
+			local function score(plan)
+				local length = plan.crossings * Const.CROSS_COST + #plan.removed * Const.TAP_COST
+				for _, route in ipairs(plan.routes) do
+					for _, piece in ipairs(route.pieces) do
+						length += piece.crossOf and 0 or math.max(piece.sx, piece.sz) / 2
+					end
+				end
+				return #plan.failed + #plan.unmatched + #plan.flow.dead + #plan.flow.dry, length
+			end
+			local best = attempt(selected, tier, retier, shared, false)
+			if shared and selected then
+				local other = attempt(selected, tier, retier, shared, true)
+				local open, length = score(best)
+				local otherOpen, otherLength = score(other)
+				if otherOpen < open or otherOpen == open and otherLength < length then
+					best = other
+				end
+			end
+			draft = nil
+			return best
 		end
 	end
 
@@ -12412,6 +13699,13 @@ function Mainfunction.SetupPipeWireEngine()
 			return true
 		end
 
+		function Executor.disconnect(remote, from, to)
+			if not hasArrow(from, to) then
+				return true
+			end
+			return toggleLink(remote, from, to, false)
+		end
+
 		local function connect(remote, from, to)
 			if hasArrow(from, to) then
 				return true
@@ -12428,15 +13722,17 @@ function Mainfunction.SetupPipeWireEngine()
 			end
 			return toggleLink(remote, from, to, true)
 		end
+		Executor.connect = connect
 
-		local function placePiece(piece)
+		-- 放一個管件並傳回它的管線接點；交叉管有兩個接點
+		local function placeNodes(template, cframe, count)
 			local folder = workspace.Plots:FindFirstChild("Pipes")
 			local before = {}
 			for _, model in ipairs(folder and folder:GetChildren() or {}) do
 				before[model] = true
 			end
 			local ok, result = pcall(function()
-				return PlacementSystem.PlaceBind:InvokeServer(piece.template, piece.cframe, nil, true, true, false)
+				return PlacementSystem.PlaceBind:InvokeServer(template, cframe, nil, true, true, false)
 			end)
 			if not ok or result == false then
 				return nil
@@ -12444,17 +13740,63 @@ function Mainfunction.SetupPipeWireEngine()
 			return waitFor(3, function()
 				folder = folder or workspace.Plots:FindFirstChild("Pipes")
 				for _, model in ipairs(folder and folder:GetChildren() or {}) do
-					if not before[model] and model:GetAttribute("Name") == piece.template.Name
-						and flatDistance(model:GetPivot().Position, piece.cframe.Position) < 0.5 then
+					if not before[model] and model:GetAttribute("Name") == template.Name
+						and flatDistance(model:GetPivot().Position, cframe.Position) < 0.5 then
+						local nodes = {}
 						for _, part in ipairs(model:GetChildren()) do
 							if part:GetAttribute("IsPipeNode") == true then
-								return part
+								table.insert(nodes, part)
 							end
+						end
+						if #nodes >= count then
+							return nodes
 						end
 					end
 				end
 				return nil
 			end)
+		end
+
+		local function placePiece(piece)
+			local nodes = placeNodes(piece.template, piece.cframe, 1)
+			return nodes and nodes[1]
+		end
+
+		local function removeModel(model)
+			if not model:IsDescendantOf(workspace) then
+				return true
+			end
+			PlacementSystem.Delete:FireServer(model)
+			return waitFor(3, function() return not model:IsDescendantOf(workspace) end) == true
+		end
+
+		-- 把為了分接或交叉而拆掉的原有管放回去，並接回原本的連線
+		function Executor.restore(records)
+			local problems = {}
+			for _, record in ipairs(records) do
+				local part = placePiece(record)
+				if part then
+					record.node.part, record.node.model.instance = part, part.Parent
+				else
+					table.insert(problems, string.format("(%d, %d) 原有的管放不回去", record.cframe.X, record.cframe.Z))
+				end
+				task.wait(Const.ACTION_DELAY)
+			end
+			for _, record in ipairs(records) do
+				for _, side in ipairs({ { record.incoming, true }, { record.outgoing, false } }) do
+					for _, other in ipairs(side[1]) do
+						local from, to = side[2] and other.part or record.node.part, side[2] and record.node.part or other.part
+						if from:IsDescendantOf(workspace) and to:IsDescendantOf(workspace) then
+							local ok, reason = connect(PlacementSystem.PipeBind, from, to)
+							if not ok then
+								table.insert(problems, string.format("%s → %s %s", from.Parent.Name, to.Parent.Name, reason))
+							end
+							task.wait(Const.ACTION_DELAY)
+						end
+					end
+				end
+			end
+			return problems
 		end
 
 		local function dropStrayLinks(planned, placed, problems)
@@ -12575,22 +13917,66 @@ function Mainfunction.SetupPipeWireEngine()
 			local planned = {}
 			if #plan.routes > 0 then
 				table.clear(State.placed)
+				table.clear(State.restores)
+			end
+			local parts = {}
+			local function placeHost(host)
+				parts[host] = false
+				if host.cross then
+					parts[host.cross] = false
+				end
+				local removed = {}
+				for _, record in ipairs(host.origins or {}) do
+					if not record.removed then
+						if not removeModel(record.node.model.instance) then
+							table.insert(problems, string.format("(%d, %d) 原有的管拆不掉", host.x, host.z))
+							return
+						end
+						record.removed = true
+						table.insert(removed, record)
+						table.insert(State.restores, record)
+						task.wait(Const.ACTION_DELAY)
+					end
+				end
+				local count = host.cross and 2 or 1
+				local nodes = placeNodes(host.template, host.cframe, count)
+				if not nodes then
+					task.wait(0.5)
+					nodes = placeNodes(host.template, host.cframe, count)
+				end
+				if not nodes then
+					table.insert(problems, string.format("(%d, %d) 放不下管件", host.x, host.z))
+					for _, problem in ipairs(Executor.restore(removed)) do
+						table.insert(problems, problem)
+					end
+					for _, record in ipairs(removed) do
+						table.remove(State.restores, table.find(State.restores, record))
+					end
+					return
+				end
+				table.sort(nodes, function(a, b)
+					return a.Name < b.Name
+				end)
+				parts[host] = nodes[1]
+				if host.cross then
+					local first, second = nodes[1], nodes[2]
+					if (first:GetAttribute("IsLiquid") == true) ~= host.liquid and host.liquid ~= host.cross.liquid then
+						first, second = second, first
+					end
+					parts[host], parts[host.cross] = first, second
+				end
+				placedCount += 1
+				table.insert(State.placed, nodes[1].Parent)
+				task.wait(Const.ACTION_DELAY)
 			end
 			for _, route in ipairs(plan.routes) do
-				local parts = {}
 				local function partOf(ref)
 					if ref.node then
 						return ref.node.part
 					end
-					if parts[ref] == nil then
-						parts[ref] = placePiece(ref) or false
-						if parts[ref] then
-							placedCount += 1
-							table.insert(State.placed, parts[ref].Parent)
-						else
-							table.insert(problems, string.format("(%d, %d) 放不下管件", ref.x, ref.z))
-						end
-						task.wait(Const.ACTION_DELAY)
+					local host = ref.crossOf or ref
+					if parts[host] == nil then
+						placeHost(host)
 					end
 					return parts[ref]
 				end
@@ -12608,6 +13994,11 @@ function Mainfunction.SetupPipeWireEngine()
 						else
 							table.insert(problems, string.format("%s → %s %s", from.Parent.Name, to.Parent.Name, reason))
 						end
+					end
+					-- 放不下就停手，不要繼續拆後面的原有管
+					if parts[link.from] == false or parts[link.to] == false then
+						dropStrayLinks(planned, State.placed, problems)
+						return linkedCount, placedCount, problems
 					end
 					report(string.format("接管中：%d / %d", linkedCount, plan.linkCount), linkedCount, plan.linkCount)
 					task.wait(Const.ACTION_DELAY)
@@ -12834,12 +14225,20 @@ function Mainfunction.SetupPipeWireUI()
 		for _, route in ipairs(plan.routes) do
 			local color = route.liquid and WORLD_COLORS.fluid or WORLD_COLORS.item
 			for _, piece in ipairs(route.pieces) do
-				ghostBlock(CFrame.new(piece.x, 3, piece.z), Vector3.new(piece.sx - 0.6, 0.8, piece.sz - 0.6), color)
+				-- 交叉管畫成上下兩層，看得出哪一條從上面跨過
+				ghostBlock(CFrame.new(piece.x, piece.crossOf and 4 or 3, piece.z), Vector3.new(piece.sx - 0.6, 0.8, piece.sz - 0.6), color)
+				if piece.cross then
+					ghostBlock(CFrame.new(piece.x, 5, piece.z), Vector3.new(0.8, 1, 0.8), WORLD_COLORS.source)
+				end
 			end
 			for terminal in pairs(route.joined) do
 				local isSource = table.find(route.net.sources, terminal) ~= nil or terminal.node.output
 				ghostBlock(CFrame.new(terminal.node.position + Vector3.new(0, 1.5, 0)), Vector3.one, isSource and WORLD_COLORS.source or WORLD_COLORS.target)
 			end
+		end
+		for _, record in ipairs(plan.removed) do
+			local main = record.node.model.main
+			ghostBlock(CFrame.new(main.x, 2.5, main.z), Vector3.new(main.hx * 2, 0.2, main.hz * 2), WORLD_COLORS.pipe)
 		end
 		for _, reversal in ipairs(plan.reversals) do
 			flowArrow(reversal.from.position, reversal.to.position)
@@ -13329,7 +14728,9 @@ function Mainfunction.SetupPipeWireUI()
 			table.insert(lines, string.format("%d 節加長或特殊管沒有對應等級，保留不動", plan.unusual))
 		end
 		if #plan.routes > 0 then
-			table.insert(lines, string.format("新放 %d 節管、接 %d 條", plan.pieceCount, plan.linkCount))
+			table.insert(lines, string.format("新放 %d 節管、接 %d 條", plan.pieceCount, plan.linkCount)
+				.. (plan.crossings > 0 and string.format("、交叉 %d 處", plan.crossings) or "")
+				.. (#plan.removed > 0 and string.format("；為分接或交叉拆換原有管 %d 節", #plan.removed) or ""))
 		end
 		if plan.price > 0 then
 			table.insert(lines, string.format("費用約 $%d", plan.price))
@@ -13353,7 +14754,14 @@ function Mainfunction.SetupPipeWireUI()
 
 	local function makePlan()
 		local set = Selection.sets.pipe
-		return Planner.build(setCount(set) > 0 and set or nil, State.tier, State.retier)
+		return Planner.build(setCount(set) > 0 and set or nil, State.tier, State.retier, State.shared)
+	end
+
+	-- 回傳還差多少錢；讀不到餘額時不擋
+	local function shortage(plan)
+		local money = Gametable.Services.ReplicatedStorage:FindFirstChild("Money")
+		local have = money and money:IsA("ValueBase") and tonumber(money.Value)
+		return have and have < plan.price and plan.price - have or 0
 	end
 
 	local function planColor(plan)
@@ -13376,6 +14784,10 @@ function Mainfunction.SetupPipeWireUI()
 			showPipeGhosts(plan)
 			if not hasWork(plan) or next(plan.locked) then
 				setStatus(describePlan(plan), planColor(plan))
+				return
+			end
+			if shortage(plan) > 0 then
+				setStatus(string.format("錢不夠，還差約 $%d，沒有動工\n", math.ceil(shortage(plan))) .. describePlan(plan), T.warn)
 				return
 			end
 			local replaced, problems, swapped = Executor.replace(plan, report)
@@ -13427,10 +14839,28 @@ function Mainfunction.SetupPipeWireUI()
 			State.undoArmed = true
 			setStatus(string.format("會拆除上次鋪的 %d 節管，再按一次確認", #alive), T.warn)
 		else
-			State.undoArmed = false
-			PlacementSystem.Delete:FireServer(alive)
-			State.placed = {}
-			setStatus(string.format("已送出拆除 %d 節管", #alive))
+			runJob(function()
+				setStatus(string.format("拆除 %d 節管…", #alive), T.warn)
+				PlacementSystem.Delete:FireServer(alive)
+				local gone = Executor.waitFor(5, function()
+					for _, model in ipairs(alive) do
+						if model:IsDescendantOf(workspace) then
+							return false
+						end
+					end
+					return true
+				end)
+				if not gone then
+					setStatus("還有管沒拆掉，請再按一次", T.warn)
+					return
+				end
+				local records = State.restores
+				State.placed, State.restores = {}, {}
+				local problems = Executor.restore(records)
+				setStatus(string.format("已拆除 %d 節管", #alive)
+					.. (#records > 0 and string.format("，原有管放回 %d 節", #records) or "") .. logProblems(problems), #problems > 0 and T.warn or T.good)
+			end)
+			return
 		end
 		mod.Refresh()
 	end
@@ -13732,6 +15162,17 @@ function Mainfunction.SetupPipeWireUI()
 			clearGhosts()
 			mod.Refresh()
 		end, false)
+		ui.widgets.shared = mkBtn(mkRow(pipePage), "", 1, T.row, function()
+			State.shared = not State.shared
+			if Scripttable.Settings then
+				Scripttable.Settings.pipeWireShared = State.shared
+			end
+			if Mainfunction.App and Mainfunction.App.save then
+				Mainfunction.App.save()
+			end
+			clearGhosts()
+			mod.Refresh()
+		end, false)
 		ui.widgets.pipeCaption = mkCaption(pipePage, "")
 		pickRow(pipePage, "pipe")
 		mkCaption(pipePage, "3. 檢查後開始")
@@ -13878,7 +15319,7 @@ function Mainfunction.SetupPipeWireUI()
 				setBtnEnabled(chip, not State.busy)
 			end
 		end
-		ui.widgets.pipeCaption.Text = counts.pipe == 0 and "2. 範圍：整個廠區（可不選）" or "2. 範圍：只處理選取的物件"
+		ui.widgets.pipeCaption.Text = counts.pipe == 0 and "2. 範圍：整個廠區（可不選）" or "2. 範圍：選取的物件（附近同料管線會自動接上）"
 		for tier, object in ipairs(ui.widgets.tiers) do
 			object.BackgroundColor3 = State.tier == tier and T.accent or T.row
 			setBtnEnabled(object, not State.busy)
@@ -13888,6 +15329,9 @@ function Mainfunction.SetupPipeWireUI()
 			or string.format("既有管線：選取的換成 %d 級", State.tier)
 		ui.widgets.retier.BackgroundColor3 = State.retier and T.accent or T.row
 		setBtnEnabled(ui.widgets.retier, not State.busy)
+		ui.widgets.shared.Text = State.shared and "選取的同料機器：併成一條共用管" or "選取的同料機器：各自就近接"
+		ui.widgets.shared.BackgroundColor3 = State.shared and T.accent or T.row
+		setBtnEnabled(ui.widgets.shared, not State.busy)
 		setBtnEnabled(ui.widgets.pipePreview, not State.busy)
 		setBtnEnabled(ui.widgets.pipeStart, not State.busy)
 		ui.widgets.undo.Text = State.undoArmed and string.format("再按一次，拆除 %d 節", #State.placed) or "拆除上次鋪的管"
@@ -13935,6 +15379,7 @@ function Mainfunction.SetupPipeWireUI()
 	function mod.Init(raw)
 		State.alive = true
 		State.tier = (Scripttable.Settings and Scripttable.Settings.pipeWireTier == 2) and 2 or 1
+		State.shared = not (Scripttable.Settings and Scripttable.Settings.pipeWireShared == false)
 		if not Recipes.loadFromRaw(raw) then
 			Recipes.loadIsolated()
 		end
@@ -13988,6 +15433,8 @@ function Mainfunction.SetupBlueprint()
 	local PlaceBind = PlacementSys:WaitForChild("PlaceBind")
 	local BuildingsRoot = PlacementSys:WaitForChild("Buildings")
 	local GROUND_Y = Gametable.Const.GROUND_Y
+	local MATCH_ROUNDS = 3 -- 貼上後最多核對幾輪
+	local MATCH_DELAY = 0.08
 
 	local bpState = {
 		Current = nil,
@@ -14865,54 +16312,106 @@ function Mainfunction.SetupBlueprint()
 		return best
 	end
 
-	local function portAlreadyConnected(portPart, targetPart, kind)
-		if not portPart or not targetPart then return false end
-		local model = portPart:FindFirstAncestorOfClass("Model")
-		local targetModel = targetPart:FindFirstAncestorOfClass("Model")
-		if not model then return false end
-		local expectedArrow = targetModel and ("ArrowBody" .. targetModel.Name .. targetPart.Name) or nil
-		local targetPos = targetPart.Position
-		local maxDist = kind == "Pipe" and 2.0 or 0.8
-		for _, vo in ipairs(model:GetDescendants()) do
-			if vo:IsA("ObjectValue") and getOwningPortPart(vo, model) == portPart then
-				if getConnectionKind(vo.Value) == kind then
-					if expectedArrow and vo.Name == expectedArrow then return true end
-					local ep = parseWorldPosition(vo.Name)
-					if ep and (ep - targetPos).Magnitude <= maxDist then return true end
+	-- 場上實際連線與藍圖的差異。links 以「出口零件 → 入口零件」為準，方向相反也算不同
+	function Placer.compareConnections(bp, instanceMap)
+		local settings = Scripttable.Settings
+		local PW = Scripttable.PipeWireAuto
+		local diff = { missing = {}, reversed = {}, extra = {}, same = 0, lost = 0 }
+		local function covers(kind)
+			return kind == "Wire" or settings.bpRestorePipes
+		end
+		local wanted = {}
+		for _, conn in ipairs(bp.connections or {}) do
+			if covers(conn.kind) then
+				local a, b = instanceMap[conn.fromIndex], instanceMap[conn.toIndex]
+				local from = a and (a:FindFirstChild(conn.fromPart) or a:FindFirstChild(conn.fromPart, true))
+				local to = b and (b:FindFirstChild(conn.toPart) or b:FindFirstChild(conn.toPart, true))
+				if from and to then
+					wanted[from] = wanted[from] or {}
+					wanted[from][to] = conn.kind
+				else
+					diff.lost += 1
 				end
 			end
 		end
-		return false
+
+		local pasted = {}
+		for _, model in pairs(instanceMap) do
+			pasted[model] = true
+		end
+		local found = {}
+		for _, model in pairs(PW.World.scan().models) do
+			for _, node in ipairs(model.nodes) do
+				for _, target in ipairs(node.outgoing) do
+					local inside = pasted[model.instance] and pasted[target.model.instance]
+					local touching = pasted[model.instance] or pasted[target.model.instance]
+					local kind = node.pipe and "Pipe" or "Wire"
+					local from, to = node.part, target.part
+					if touching and covers(kind) then
+						if wanted[from] and wanted[from][to] then
+							diff.same += 1
+							found[from] = found[from] or {}
+							found[from][to] = true
+						elseif wanted[to] and wanted[to][from] then
+							table.insert(diff.reversed, { kind = kind, from = to, to = from })
+							found[to] = found[to] or {}
+							found[to][from] = true
+						elseif inside or settings.bpDisableAutoConnect ~= false then
+							-- 允許自動吸附時，保留和旁邊既有建物接上的線
+							table.insert(diff.extra, { kind = kind, from = from, to = to })
+						end
+					end
+				end
+			end
+		end
+		for from, list in pairs(wanted) do
+			for to, kind in pairs(list) do
+				if not (found[from] and found[from][to]) then
+					table.insert(diff.missing, { kind = kind, from = from, to = to })
+				end
+			end
+		end
+		return diff
 	end
 
-	function Placer.restoreConnections(bp, instanceMap)
-		if not Scripttable.Settings.bpRestoreConnections or not bp.connections then return 0, 0 end
-		local pipeBind = PlacementSys:FindFirstChild("PipeBind")
-		local wireBind = PlacementSys:FindFirstChild("WireBind")
-		local okCnt, skipCnt = 0, 0
-		for _, conn in ipairs(bp.connections) do
-			if conn.kind == "Pipe" and not Scripttable.Settings.bpRestorePipes then
-				skipCnt = skipCnt + 1
-				continue
+	-- 貼上後逐輪比對並修正，直到和複製時相同；多餘的先拆，才不會佔住接口
+	function Placer.matchConnections(bp, instanceMap)
+		local Executor = Scripttable.PipeWireAuto.Executor
+		local binds = { Pipe = PlacementSys:FindFirstChild("PipeBind"), Wire = PlacementSys:FindFirstChild("WireBind") }
+		local result = { removed = 0, turned = 0, added = 0, problems = {} }
+		local diff
+		for _ = 1, MATCH_ROUNDS do
+			diff = Placer.compareConnections(bp, instanceMap)
+			local total, done = #diff.extra + #diff.reversed + #diff.missing, 0
+			if total == 0 then
+				break
 			end
-			local mA = instanceMap[conn.fromIndex]
-			local mB = instanceMap[conn.toIndex]
-			local bind = conn.kind == "Wire" and wireBind or pipeBind
-			local pA = mA and (mA:FindFirstChild(conn.fromPart) or mA:FindFirstChild(conn.fromPart, true))
-			local pB = mB and (mB:FindFirstChild(conn.toPart) or mB:FindFirstChild(conn.toPart, true))
-			if bind and pA and pB then
-				if portAlreadyConnected(pA, pB, conn.kind) or portAlreadyConnected(pB, pA, conn.kind) then
-					okCnt = okCnt + 1
-					continue
+			table.clear(result.problems)
+			for _, step in ipairs({ { diff.extra, "removed", "拆除多餘" }, { diff.reversed, "turned", "修正反向" }, { diff.missing, "added", "補接" } }) do
+				for _, link in ipairs(step[1]) do
+					if not bpState.Placing then
+						return result, Placer.compareConnections(bp, instanceMap)
+					end
+					local ok, reason
+					if step[2] == "removed" then
+						ok, reason = Executor.disconnect(binds[link.kind], link.from, link.to)
+					else
+						ok, reason = Executor.connect(binds[link.kind], link.from, link.to)
+					end
+					done += 1
+					if ok then
+						result[step[2]] += 1
+					else
+						table.insert(result.problems, string.format("%s.%s → %s.%s %s", link.from.Parent.Name, link.from.Name, link.to.Parent.Name, link.to.Name, reason or ""))
+					end
+					setStatus(string.format("🔗 核對連線：%s %d/%d", step[3], done, total))
+					task.wait(MATCH_DELAY)
 				end
-				local ok = pcall(function() bind:InvokeServer(pA, pB) end)
-				if ok then okCnt = okCnt + 1 else skipCnt = skipCnt + 1 end
-				task.wait(0.08)
-			else
-				skipCnt = skipCnt + 1
 			end
+			-- 等伺服器把這一輪的結果同步回來再比對
+			task.wait(0.3)
 		end
-		return okCnt, skipCnt
+		return result, Placer.compareConnections(bp, instanceMap)
 	end
 
 	function Placer.startBatch(bp, basePos, rotDeg)
@@ -14957,25 +16456,45 @@ function Mainfunction.SetupBlueprint()
 			end
 		end
 
+		local linkText = ""
+		if not aborted and Scripttable.Settings.bpRestoreConnections and bp.connections then
+			setStatus("🔗 正在讀取貼上後的連線...")
+			local instanceMap, mapped = {}, 0
+			local deadline = os.clock() + 2
+			repeat
+				task.wait(0.2)
+				for idx, entry in ipairs(bp.entries) do
+					if not instanceMap[idx] then
+						local expCF = baseCF * rotCF * deserializeCF(entry.cf)
+						local model = findNewPlacedModel(entry, expCF.Position, beforeModels, usedModels)
+						if model then
+							instanceMap[idx], usedModels[model] = model, true
+							mapped += 1
+						end
+					end
+				end
+			until mapped >= okCnt or os.clock() > deadline
+
+			local ok, result, diff = pcall(Placer.matchConnections, bp, instanceMap)
+			if ok then
+				for _, problem in ipairs(result.problems) do
+					warn("[藍圖連線核對] " .. problem)
+				end
+				local wrong = #diff.missing + #diff.reversed + #diff.extra + diff.lost
+				linkText = string.format("｜連線%s（補接 %d、改向 %d、拆多餘 %d）",
+					wrong == 0 and string.format(" %d 條與複製時相同", diff.same) or string.format("仍有 %d 條不同，詳見主控台", wrong),
+					result.added, result.turned, result.removed)
+				if diff.lost > 0 then
+					warn(string.format("[藍圖連線核對] %d 條連線的物件沒有放成功，無法接上", diff.lost))
+				end
+			else
+				linkText = "｜連線核對發生錯誤，詳見主控台"
+				warn("[藍圖連線核對] " .. tostring(result))
+			end
+		end
 		bpState.Placing = false
 
-		if not aborted and Scripttable.Settings.bpRestoreConnections and bp.connections and #bp.connections > 0 then
-			setStatus("🔗 正在還原管線與電線連線...")
-			task.wait(0.35)
-			local instanceMap = {}
-			for idx, entry in ipairs(bp.entries) do
-				local expCF = baseCF * rotCF * deserializeCF(entry.cf)
-				local m = findNewPlacedModel(entry, expCF.Position, beforeModels, usedModels)
-				if m then
-					instanceMap[idx] = m
-					usedModels[m] = true
-				end
-			end
-			local linked, skipped = Placer.restoreConnections(bp, instanceMap)
-			notify(string.format("🔗 連線還原：成功 %d｜略過 %d", linked, skipped))
-		end
-
-		local doneMsg = string.format("🏗️ 建造完成：%d 成功｜%d 失敗（共 %d）", okCnt, failCnt, total)
+		local doneMsg = string.format("🏗️ 建造%s：%d 成功｜%d 失敗（共 %d）%s", aborted and "已中止" or "完成", okCnt, failCnt, total, linkText)
 		setStatus(doneMsg)
 		notify(doneMsg)
 		refreshToolsIfOpen()
@@ -15244,9 +16763,9 @@ function Mainfunction.SetupToolsUI()
 		local y = 8
 
 		-- ══════════════════════════════════════════════
-		--  區塊 1：輔助工具快捷開關（電線距離 / 防掛機 / 背包管道排序 / 關閉汙染介面 / 中文擴充 / 停止風機轉動）
+		--  區塊 1：輔助工具（電線距離 / 防掛機 / 背包管道排序 / 中文擴充 / 汙染資訊 HUD）
 		-- ══════════════════════════════════════════════
-		label(page, "輔助工具開關（設定自動存檔）", 8, y, W, 22, { TextSize = 15, FontFace = FONT.bold })
+		label(page, "輔助工具（設定自動存檔）", 8, y, W, 22, { TextSize = 15, FontFace = FONT.bold })
 		y = y + 26
 
 		local cardGap = 8
@@ -15293,24 +16812,14 @@ function Mainfunction.SetupToolsUI()
 		end)
 		y = y + cardH + 8
 
-		-- 第二排：關閉汙染介面 + 中文擴充遠端模組開關（3 欄齊整排版）
+		-- 第二排：中文擴充遠端模組與汙染資訊 HUD
 		local zhState = Scripttable.ChineseAddons or {}
 		local zhMod = Mainfunction.ChineseAddons
 		local langTag = string.format("keysystem：%s%s", tostring(zhState.LanguageRaw or "未偵測"), zhState.IsChinese and "（自動）" or "（手動）")
 
-		drawSwitchCard(1, "🌫️ 關閉汙染介面", "隱藏汙染霧氣／濾鏡／雜訊，於螢幕最上方即時顯示汙染值", settings.hidePollutionUi, function()
-			settings.hidePollutionUi = not settings.hidePollutionUi
-			if Mainfunction.PollutionClean then
-				Mainfunction.PollutionClean.SetEnabled(settings.hidePollutionUi)
-			end
-			UI.toast(settings.hidePollutionUi and "🌫️ 已關閉汙染介面並開啟頂部即時汙染值" or "已還原遊戲汙染介面並關閉頂部顯示")
-			Mainfunction.App.save()
-			UI.renderTools()
-		end)
-
 		local searchOn = settings.smartSearch ~= false and (zhMod and zhMod.IsSearchActive() or zhState.SearchLoading)
 		local searchBtn = zhState.SearchLoading and "載入中" or (searchOn and "開" or "關")
-		drawSwitchCard(2, "🔍 中文智慧搜尋", "背包／研究中文搜尋｜" .. langTag, searchOn, function()
+		drawSwitchCard(1, "🔍 中文智慧搜尋", "背包／研究中文搜尋｜" .. langTag, searchOn, function()
 			local nextOn = not searchOn
 			settings.smartSearch = nextOn
 			if zhMod then
@@ -15325,7 +16834,7 @@ function Mainfunction.SetupToolsUI()
 
 		local locOn = settings.gameLocalization ~= false and (zhMod and zhMod.IsLocalizationActive() or zhState.LocLoading)
 		local locBtn = zhState.LocLoading and "載入中" or (locOn and "開" or "關")
-		drawSwitchCard(3, "🈶 遊戲全面漢化", "介面／商店／研究說明漢化｜" .. langTag, locOn, function()
+		drawSwitchCard(2, "🈶 遊戲全面漢化", "介面／商店／研究說明漢化｜" .. langTag, locOn, function()
 			local nextOn = not locOn
 			settings.gameLocalization = nextOn
 			if zhMod then
@@ -15337,11 +16846,32 @@ function Mainfunction.SetupToolsUI()
 			Mainfunction.App.save()
 			UI.renderTools()
 		end, locBtn)
-		y = y + cardH + 8
 
-		-- 第三排：效能選項
+		drawSwitchCard(3, "📊 汙染資訊 HUD", "於螢幕最上方顯示汙染值、每小時變化與售價倍率", settings.pollutionHud, function()
+			settings.pollutionHud = not settings.pollutionHud
+			Mainfunction.PollutionClean.SetHud(settings.pollutionHud)
+			UI.toast(settings.pollutionHud and "📊 已開啟汙染資訊 HUD" or "已關閉汙染資訊 HUD")
+			Mainfunction.App.save()
+			UI.renderTools()
+		end)
+		y = y + cardH + 14
+
+		-- ══════════════════════════════════════════════
+		--  區塊 1.2：效能工具（關閉汙染介面 / 停止風機轉動）
+		-- ══════════════════════════════════════════════
+		label(page, "效能工具", 8, y, W, 22, { TextSize = 15, FontFace = FONT.bold })
+		y = y + 26
+
+		drawSwitchCard(1, "🌫️ 關閉汙染介面", "隱藏遊戲的汙染霧氣／色調濾鏡／畫面雜訊", settings.hidePollutionUi, function()
+			settings.hidePollutionUi = not settings.hidePollutionUi
+			Mainfunction.PollutionClean.SetEnabled(settings.hidePollutionUi)
+			UI.toast(settings.hidePollutionUi and "🌫️ 已關閉汙染介面" or "已還原遊戲汙染介面")
+			Mainfunction.App.save()
+			UI.renderTools()
+		end)
+
 		local windDesc = string.format("葉片靜止不轉，降低低階裝置負擔｜已停止 %d 台", Scripttable.WindStop and Scripttable.WindStop.Count or 0)
-		drawSwitchCard(1, "🌀 停止風機轉動", windDesc, settings.stopWind, function()
+		drawSwitchCard(2, "🌀 停止風機轉動", windDesc, settings.stopWind, function()
 			settings.stopWind = not settings.stopWind
 			Mainfunction.WindStop.SetEnabled(settings.stopWind)
 			UI.toast(settings.stopWind and "🌀 已停止風機轉動" or "已恢復風機轉動")
@@ -15740,12 +17270,15 @@ function Mainfunction.Boot()
 	if settings.hidePollutionUi then
 		pcall(Mainfunction.PollutionClean.SetEnabled, true)
 	end
+	if settings.pollutionHud then
+		pcall(Mainfunction.PollutionClean.SetHud, true)
+	end
 	if settings.stopWind then
 		pcall(Mainfunction.WindStop.SetEnabled, true)
 	end
 	pcall(Mainfunction.ChineseAddons.AutoLoadIfChinese)
 
-	print("[Industrialist 整合全功能] 已啟用（F6 主介面｜F7 HUD｜F8 管線電線自動化｜工具分頁含藍圖／電線距離／防掛機／背包管道排序／關閉汙染介面／中文擴充／停止風機轉動）")
+	print("[Industrialist 整合全功能] 已啟用（F6 主介面｜F7 HUD｜F8 管線電線自動化｜工具分頁含藍圖／電線距離／防掛機／背包管道排序／中文擴充／汙染資訊 HUD／關閉汙染介面／停止風機轉動）")
 end
 
 Mainfunction.Boot()

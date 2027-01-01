@@ -13,7 +13,8 @@
 	  5. 160+ 條未翻譯的機器說明（Shop.description）與 23 條進階技術指南（Shop.detailedDescription）
 	     與 187 條官方未翻譯的物品說明
 	  6. 場內機器螢幕（SurfaceGui / BillboardGui，如卡車貨站 Truck Depot）與互動提示（ProximityPrompt）
-	- 翻譯 HUD：在配方書或背包選取機器／物品時，於畫面右側顯示中英對照與完整指南，可拖曳、按 × 隱藏。
+	- 翻譯 HUD：在背包選取機器時，於畫面右側補上側欄沒列出的進階指南，可拖曳、按 × 隱藏；
+	  已直接改成中文的遊戲文字（名稱、說明、配方書全部內容）不會重複顯示。
 	- 雙層混合引擎：命中自訂字典或動態樣板時關閉該元件 AutoLocalize 並套用統一繁體中文；
 	  未命中且原本已有 Roblox 翻譯的元件則保留 AutoLocalize，不破壞原有譯文。
 	- 僅修改 UI 顯示文字，不改動任何 Instance.Name 或 ReplicatedStorage 模組資料，
@@ -1835,7 +1836,7 @@ local function restoreAll()
 end
 
 -- ═══════════════════════════════════════════════════════════════
---  5.5 翻譯 HUD（配方書／背包選取機器或物品時，在右側浮動顯示中英對照與完整指南）
+--  5.5 翻譯 HUD（只顯示遊戲介面上看不到的進階指南，不重複已直接翻譯的文字）
 -- ═══════════════════════════════════════════════════════════════
 
 local Hud = { Enabled = true, Gui = nil, Connections = {} }
@@ -1985,34 +1986,12 @@ do
 		return false
 	end
 
-	local function readRecipeBook(pg)
-		local info = findPath(pg, "Recipes", "Frame", "Frame", "Container", "ItemMenu", "InfoDisplay")
-		local nameLabel = findPath(info, "TopContainer", "Data", "DisplayName")
-		local descLabel = findPath(info, "Description")
-		if not nameLabel or not descLabel or not isShown(nameLabel) then
-			return nil
-		end
-		local blocks = {}
-		for _, child in ipairs(info:GetChildren()) do
-			local label = child.Name == "TextForInfo" and child
-				or KIND_COLOR[child.Name] and findPath(child, "Container", "TextForInfo")
-			if label then
-				table.insert(blocks, { kind = child.Name, text = (readLabel(label)), order = child.LayoutOrder })
-			end
-		end
-		table.sort(blocks, function(a, b)
-			return a.order < b.order
-		end)
-		local zh, en = readLabel(nameLabel)
-		return { zh = zh, en = en, desc = (readLabel(descLabel)), blocks = blocks }
-	end
-
+	-- 名稱與說明已直接改在遊戲介面上，HUD 只補背包側欄沒列出的進階指南；沒有指南就不顯示
 	local function readInventory(pg)
 		local side = findPath(pg, "Inventory", "Frame", "SideFrame")
 		for _, panel in ipairs(side and side:GetChildren() or {}) do
 			local nameLabel = findPath(panel, "ViewportContainer", "TopHolder", "ItemName")
-			local descLabel = findPath(panel, "BottomSectionHolder", "DescriptionHolder", "Description")
-			if nameLabel and descLabel and isShown(nameLabel) then
+			if nameLabel and isShown(nameLabel) then
 				local zh, en = readLabel(nameLabel)
 				local blocks = {}
 				for _, guide in ipairs(MACHINE_GUIDES[en] or {}) do
@@ -2021,11 +2000,7 @@ do
 						table.insert(blocks, { kind = guide[1], text = text })
 					end
 				end
-				local desc = readLabel(descLabel)
-				if #blocks > 0 then
-					desc = desc:gsub('%s*<font transparency="0%.45">.-</font>$', "")
-				end
-				return { zh = zh, en = en, desc = desc, blocks = blocks }
+				return #blocks > 0 and { zh = zh, en = en, blocks = blocks } or nil
 			end
 		end
 		return nil
@@ -2039,10 +2014,6 @@ do
 		end
 		titleLabel.Text = entry.zh
 		subLabel.Text = entry.en ~= entry.zh and entry.en or ""
-		textLabel({
-			Size = UDim2.new(1, 0, 0, 0), Text = boldToColor(entry.desc, THEME.gold), TextColor3 = THEME.text,
-			TextSize = 21, LayoutOrder = 1,
-		}, body)
 		for i, block in ipairs(entry.blocks) do
 			local color = KIND_COLOR[block.kind]
 			local text = block.text
@@ -2050,7 +2021,7 @@ do
 				text = text:gsub("^([^\n]+)\n", "<b>%1</b>\n", 1)
 			end
 			local holder = make("Frame", {
-				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i + 1,
+				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i,
 				BackgroundColor3 = color or THEME.bg, BackgroundTransparency = color and 0.82 or 1, BorderSizePixel = 0,
 			}, body)
 			if color then
@@ -2087,8 +2058,8 @@ do
 
 	local function update()
 		local pg = LocalPlayer:FindFirstChild("PlayerGui")
-		local entry = pg and Hud.Enabled and Engine.Enabled and (readRecipeBook(pg) or readInventory(pg)) or nil
-		if not entry or entry.en == "" or entry.en == "Loading..." then
+		local entry = pg and Hud.Enabled and Engine.Enabled and readInventory(pg) or nil
+		if not entry then
 			hiddenKey = nil
 			card.Visible = false
 			return
@@ -2101,7 +2072,7 @@ do
 		if not card.Visible then
 			return
 		end
-		local parts = { entry.zh, entry.en, entry.desc }
+		local parts = { entry.zh, entry.en }
 		for _, block in ipairs(entry.blocks) do
 			table.insert(parts, block.text)
 		end

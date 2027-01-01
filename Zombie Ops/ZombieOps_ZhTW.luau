@@ -1830,6 +1830,101 @@ local function astralCards(panelGui: ScreenGui): { string }
 	return lines
 end
 
+local MissionsCfg, MasteryCfg = nil, nil
+pcall(function() MissionsCfg = require(RS.Shared.Config:WaitForChild("Missions")) end)
+pcall(function() MasteryCfg = require(RS.Shared.Config:WaitForChild("Mastery")) end)
+
+local function jsonAttr(name: string): any
+	local ok, decoded = pcall(function()
+		return game:GetService("HttpService"):JSONDecode(LP:GetAttribute(name) or "{}")
+	end)
+	return ok and type(decoded) == "table" and decoded or {}
+end
+
+-- 「全部任務」的清單：篩選條件與遊戲 Astral.missions() 相同（這裡自己算，不呼叫遊戲函式）
+local function requiredMissions(): { { id: string, name: string } }
+	local list = {}
+	if type(MissionsCfg) ~= "table" then return list end
+	for id, m in pairs(MissionsCfg) do
+		if type(m) == "table" and not (m.Off or m.Raid or m.Trials or m.Climb or m.Conquest or m.Tutorial) then
+			list[#list + 1] = { id = id, name = tostring(m.Name or id) }
+		end
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	return list
+end
+
+local function missionLines(beaten: any): { string }
+	local missing, cleared = {}, {}
+	for _, m in ipairs(requiredMissions()) do
+		local bucket = beaten[m.id] and cleared or missing
+		bucket[#bucket + 1] = m.name
+	end
+	local lines = {}
+	if #missing > 0 then lines[#lines + 1] = "　　還缺：" .. table.concat(missing, "、") end
+	if #cleared > 0 then lines[#lines + 1] = "　　已通關：" .. table.concat(cleared, "、") end
+	return lines
+end
+
+-- 熟練等級：由累積經驗換算（公式同遊戲 Mastery.total，星數決定經驗倍率）
+local function masteryLevel(opKey: string, xp: number): number?
+	local m = MasteryCfg
+	if type(m) ~= "table" or not (m.Base and m.Step and m.Max) then return nil end
+	local share = type(m.Share) == "table" and m.Share[operatorStars(opKey) or 0] or 1
+	local level = 1
+	while level < m.Max and math.round((m.Base * level + m.Step * level * (level - 1) / 2) * share) <= xp do
+		level += 1
+	end
+	return level
+end
+
+-- 所有可星界升級角色的進度總表：一眼看出各自還差什麼
+local function astralOverview(): { string }
+	local path = type(AstralCfg) == "table" and AstralCfg.Path
+	if type(path) ~= "table" then return {} end
+	local names = {}
+	for name in pairs(path.Own) do names[#names + 1] = name end
+	table.sort(names)
+
+	local masteries = jsonAttr("Masteries")
+	local lines = { "", "【全部星界角色進度】" }
+	for _, name in ipairs(names) do
+		local op = OPERATORS[name:upper()]
+		local state = jsonAttr("AstralPath" .. name)
+		local done = type(state.d) == "table" and state.d or {}
+		local rows = table.clone(path.Own[name])
+		for _, c in ipairs(path.Shared) do rows[#rows + 1] = c end
+
+		local finished, current = 0, nil
+		for _, c in ipairs(rows) do
+			if done[c.Key] then
+				finished += 1
+			elseif not current then
+				current = c
+			end
+		end
+
+		local level = masteryLevel(name:upper(), tonumber(masteries[name]) or 0)
+		local status
+		if not current then
+			status = "全部完成"
+		elseif level and level < path.Mastery then
+			status = string.format("熟練 %d / %d，還不能開始", level, path.Mastery)
+		elseif current.Kind == "Missions" then
+			local beaten = type(state.b) == "table" and state.b or {}
+			local missing = {}
+			for _, m in ipairs(requiredMissions()) do
+				if not beaten[m.id] then missing[#missing + 1] = m.name end
+			end
+			status = string.format("%d/%d，缺任務：%s", finished, #rows, table.concat(missing, "、"))
+		else
+			status = string.format("%d/%d，進行中：%s", finished, #rows, challengeZh(current))
+		end
+		lines[#lines + 1] = string.format("• %s：%s", op and op.zh or name, status)
+	end
+	return lines
+end
+
 local function astralChallenges(opKey: string): { string }
 	local path = type(AstralCfg) == "table" and AstralCfg.Path
 	if type(path) ~= "table" then return {} end
@@ -1839,11 +1934,7 @@ local function astralChallenges(opKey: string): { string }
 	end
 	if not own then return {} end
 
-	local state: any = {}
-	local ok, decoded = pcall(function()
-		return game:GetService("HttpService"):JSONDecode(LP:GetAttribute("AstralPath" .. className) or "{}")
-	end)
-	if ok and type(decoded) == "table" then state = decoded end
+	local state = jsonAttr("AstralPath" .. className)
 	local progress = type(state.p) == "table" and state.p or {}
 	local done = type(state.d) == "table" and state.d or {}
 
@@ -1864,6 +1955,11 @@ local function astralChallenges(opKey: string): { string }
 			mark = "未解鎖"
 		end
 		lines[#lines + 1] = string.format("• %d. %s（%s）", i, challengeZh(c), mark)
+		if c.Kind == "Missions" and not done[c.Key] then
+			for _, l in ipairs(missionLines(type(state.b) == "table" and state.b or {})) do
+				lines[#lines + 1] = l
+			end
+		end
 	end
 	table.insert(lines, 1, string.format("【以 %s 完成全部挑戰  %d / %d】", OPERATORS[opKey].zh, finished, #rows))
 	return lines
@@ -1896,6 +1992,7 @@ local function scanAstral(): boolean
 	end
 	for _, l in ipairs(astralCards(panelGui)) do lines[#lines + 1] = l end
 	for _, l in ipairs(astralChallenges(opKey)) do lines[#lines + 1] = l end
+	for _, l in ipairs(astralOverview()) do lines[#lines + 1] = l end
 
 	showCard("astral:" .. opKey, "星界", Color3.fromRGB(49, 220, 203),
 		OPERATORS[opKey].zh .. " 星界升級  (" .. opKey .. " ASTRAL)", table.concat(lines, "\n"), operatorStars(opKey))

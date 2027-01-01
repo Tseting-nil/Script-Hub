@@ -11,13 +11,15 @@
 	  3. 世界統計面板（WorldStats）全頁動態數值與標籤
 	  4. 商店面板（Store）標題、按鈕、通行證介紹與贈禮提示
 	  5. 160+ 條未翻譯的機器說明（Shop.description）與 23 條進階技術指南（Shop.detailedDescription）
+	     與 187 條官方未翻譯的物品說明
 	  6. 場內機器螢幕（SurfaceGui / BillboardGui，如卡車貨站 Truck Depot）與互動提示（ProximityPrompt）
+	- 翻譯 HUD：在配方書或背包選取機器／物品時，於畫面右側顯示中英對照與完整指南，可拖曳、按 × 隱藏。
 	- 雙層混合引擎：命中自訂字典或動態樣板時關閉該元件 AutoLocalize 並套用統一繁體中文；
 	  未命中且原本已有 Roblox 翻譯的元件則保留 AutoLocalize，不破壞原有譯文。
 	- 僅修改 UI 顯示文字，不改動任何 Instance.Name 或 ReplicatedStorage 模組資料，
 	  與《中文智慧搜尋》《產線規劃》《整合腳本》完全相容。
 	- 重複執行會自動卸載舊版並還原狀態，支援 getgenv().__IndustrialistLocalization 介面控制：
-	  .SetEnabled(bool) / .Refresh() / .Unload() / .DumpUntranslated()
+	  .SetEnabled(bool) / .SetHud(bool) / .Refresh() / .Unload() / .DumpUntranslated()
 ]]
 
 local INDUSTRIALIST_GAME_ID = 3448264866
@@ -60,6 +62,8 @@ local function normalizeLookupKey(text)
 	s = trim(s)
 	s = s:gsub("[ \t]+\n", "\n"):gsub("\n[ \t]+", "\n")
 	s = s:gsub("[ \t]+", " ")
+	-- 遊戲原文常以三個以上空行分段，統一成一個空行
+	s = s:gsub("\n\n\n+", "\n\n")
 	return s
 end
 
@@ -203,6 +207,14 @@ local MACHINE_ZH = {
 	SatelliteDish = "衛星天線",
 	SatelliteDishController = "衛星天線控制器",
 	ModularTurbineControlRoom = "模組化渦輪機控制室",
+
+	-- 遊戲以 TextFormatAlgo 拆字後才顯示，無法由 CamelCase 自動展開
+	["OP Power Rate Meter"] = "超強電力流量計",
+	["Lost Cat"] = "走失的貓",
+	["Battery ( Unused)"] = "電池（未使用）",
+	["MV To LV Converter"] = "中壓轉低壓轉換器",
+	["OG Solar Panel"] = "初代太陽能板",
+	["Festive HV Power Control"] = "節慶高壓電力控制器",
 }
 
 -- 2.2 物品名稱（涵蓋產線規劃 ITEM_ZH + 遊戲漏翻 8 項）
@@ -307,6 +319,7 @@ local UI_EXACT_ZH = {
 	-- 設定與權限修正
 	["Researching"] = "研究權限",
 	["Cranker"] = "手搖工",
+	["Event variant!"] = "活動限定款！",
 	["HUD Size - Default | 75%"] = "抬頭顯示器大小 - 預設 | 75%",
 	["GUI Size - Default | 100%"] = "介面大小 - 預設 | 100%",
 
@@ -348,6 +361,10 @@ local UI_EXACT_ZH = {
 
 -- 2.4 未翻譯的機器說明（Shop.description，已標準化換行空白）
 local SHOP_DESC_ZH = {
+	["A weird cat that does nothing at all. Nobody knows how it got here. It's just a cat. A lost cat? No idea. It's here to stay though!"] =
+		"一隻什麼都不做的怪貓。沒人知道牠怎麼來的，牠就只是隻貓。走失的貓？不知道，但牠打算賴著不走了！",
+	["Distills air into its parts at cryogenic temperatures. Useful for Ammonia production and other boosts to machines. Does not shut off automatically when full on gasses and uses a huge amount of power for the separation. Residue output is based on current world pollution levels."] =
+		"在極低溫下將空氣蒸餾分離成各種成分，可用於生產氨以及強化其他機器。氣體儲滿時不會自動停機，且分離過程耗電量極大。殘渣產量取決於目前的世界污染程度。",
 	["KABOOM.\n<font color='rgb(255, 100, 100)'><b>April fools item!</b></font>"] =
 		"轟隆！\n<font color='rgb(255, 100, 100)'><b>愚人節限定道具！</b></font>",
 	["Performs AND operations."] = "執行 AND（且）邏輯運算。",
@@ -652,6 +669,384 @@ local DETAILED_DESC_ZH = {
 		"運作機制：\n加壓氣體以極高轉速推動渦輪葉片（需穩定充足的氣流以維持效率），氣體膨脹做功並同時降溫。\n室溫進氣 ＝ 低溫出氣；低溫進氣 ＝ 極低溫出氣。\n可將鍋爐切換為熱交換器模式，利用另一迴路的冷氣體（如冷氮氣）先預冷室溫加壓氣體。",
 	["Basic guide on cooling gas:\n1. Compress the gas with a Gas Compressor\n2. Cool down the pressurized gas to room temperature (with a Boiler set to heat exchanger mode)\n3. Turbo-expand the pressurized gas in a Turbo Expander"] =
 		"氣體冷卻基本步驟：\n1. 使用氣體壓縮機將氣體加壓\n2. 以設為熱交換器模式的鍋爐將加壓氣體冷卻回室溫\n3. 送入渦輪膨脹機進行膨脹降溫",
+}
+
+-- 2.5.1 物品說明（Enums.Items 的 Description／DetailedDescription，Roblox 官方完全未翻譯）
+local ITEM_DESC_ZH = {
+	["It’s nothing, what do you expect here?"] =
+		"什麼都沒有，不然你期待看到什麼？",
+	["Casing out of plastic made for various applications, very versatile!"] =
+		"以塑膠製成的外殼，用途廣泛，非常百搭！",
+	["Plastic casing, but harder & stronger!"] =
+		"塑膠外殼，但更硬、更堅固！",
+	["Purified Terephthalic Acid. Used in the production of Plastic Pellets."] =
+		"精對苯二甲酸，用於生產塑膠粒。",
+	["What would happen if we used lead to increase engine efficiency?\nGreat idea right? What could possibly go wrong?"] =
+		"如果用鉛來提高引擎效率會怎樣？\n好主意對吧？能出什麼差錯呢？",
+	["Since when did adding aluminium to gold makes it go purple?\n\nGreat for making thrones."] =
+		"什麼時候開始，金加鋁會變成紫色了？\n\n很適合拿來打造王座。",
+	["Useful for Piston engines, which don’t exist here?\nLet's turn these into gearboxes instead!"] =
+		"對活塞引擎很有用，但這裡好像沒有活塞引擎？\n那就拿來做變速箱吧！",
+	["Used to manufacture cats... who decided this?"] =
+		"用來製造貓咪……這到底是誰決定的？",
+	["Reeks of rotten eggs, I don’t recommend smelling it at all."] =
+		"散發臭雞蛋味，強烈建議不要聞。",
+	["Is it an amazing element? Yeah!\nIs it also obnoxiously toxic? Also yeah!"] =
+		"是很神奇的元素嗎？是的！\n毒性也強得要命嗎？也是的！",
+	["Can be used to make different concrete related products, such as bricks.\nTastes pretty bad alone, add a serving of steel rods!"] =
+		"可製成各種混凝土製品，例如磚塊。\n單吃味道很差，記得配一份鋼棒！",
+	["That’s some quite bad porridge.\nUseful for construction if you mix it right."] =
+		"這粥煮得可真難吃。\n只要混合得當，就是很好用的建材。",
+	["Melted sulfur or a product of oxidation. Crucial for sulfuric acid production.\nDo not breathe in the fumes - it might smell a bit like plastic."] =
+		"熔化的硫磺，或氧化反應的產物，是生產硫酸的關鍵原料。\n請勿吸入煙霧，聞起來可能有點像塑膠。",
+	["Who discovered blasting iron powder makes it tastier?\nExtremely efficient way of making steel!"] =
+		"是誰發現鐵粉燒過會更美味的？\n極有效率的煉鋼方式！",
+	["A simple contraption which traps the heavier parts of exhaust, drastically reducing the pollution released.\nExhaustingly good!"] =
+		"構造簡單的裝置，可攔截排氣中較重的成分，大幅減少污染排放。\n「排」得上用場！",
+	["Did you know you can easily float in a pool of this liquid? I didn’t either!\nI wouldn't try that if I were you though!"] =
+		"你知道人可以輕鬆浮在這種液體上嗎？我也不知道！\n不過換作是我，可不會去試！",
+	["Great at letting neutrons pass through it, commonly found being used as a base container for most nuclear fuel rods.\n\nOne crucial step forward to clean energy!"] =
+		"中子很容易穿透它，常作為多數核燃料棒的外殼基材。\n\n邁向潔淨能源的關鍵一步！",
+	["Paper, scissors! I won because I said so.\nWho am I? The rock."] =
+		"剪刀、石頭、布！我說我贏就是我贏。\n我是誰？我是石頭。",
+	["Tail gas is a by-product of the cryogenic distillation of natural gas. Tail gas contains various concentrations of methane, ethane, propane and other products. It is considered not pure at all and is usually refined further into Natural Gas Liquids (NGL) and Methane. Can be used as a methane-like fuel, although not very efficiently."] =
+		"尾氣是天然氣低溫蒸餾的副產物，含有不同濃度的甲烷、乙烷、丙烷與其他成分。純度很低，通常會進一步精煉為天然氣凝液（NGL）與甲烷。也能當作類似甲烷的燃料，但效率不高。",
+	["A rock containing trace amounts of Zinc.\nCommonly reacted with Sulfuric Acid to extract the zinc.\nFound at around 4600-5000 meters deep."] =
+		"含有微量鋅的岩石。\n通常與硫酸反應以提取鋅。\n約在 4600～5000 公尺深處可找到。",
+	["Made from recycling spent fuel, it can last up to around 70 hours when used correctly!"] =
+		"由回收的用過燃料製成，使用得當可維持約 70 小時！",
+	["An enormous coil of pure steel.\nWhile transport is necessary, it can be quite a challenge."] =
+		"一大捲純鋼。\n運輸雖然必要，卻是個不小的挑戰。",
+	["Really good neutron absorber, mainly used to moderate nuclear reactors."] =
+		"極佳的中子吸收劑，主要用於調節核反應爐。",
+	["Scalding hot molten iron, watch your fingers!"] =
+		"滾燙的熔融鐵水，小心你的手指！",
+	["One of the most important inventions around the world, the steampunk genre loves them."] =
+		"世界上最重要的發明之一，蒸汽龐克作品的最愛。",
+	["Molten copper which is quite warm, maybe don’t touch it."] =
+		"相當「溫暖」的熔融銅，還是別摸比較好。",
+	["Plastic pellets, but harder & stronger!"] =
+		"塑膠粒，但更硬、更堅固！",
+	["Quite useful for digging holes, especially really big/deep ones.\nAnyone tried digging to China?"] =
+		"挖洞很好用，尤其是又大又深的洞。\n有人試過挖到地球另一端嗎？",
+	["Useful for all vehicles, which also don't exist here..?\nGreat for selling!"] =
+		"所有車輛都用得到，只是這裡也沒有車輛……？\n拿來賣很不錯！",
+	["Mainly composed of uranyl and plutonyl nitrates, try oxidizing it!"] =
+		"主要由硝酸鈾醯與硝酸鈽醯組成，試著把它氧化吧！",
+	["Really efficient, too bad it's carcinogenic."] =
+		"效率非常高，可惜會致癌。",
+	["The power of steam is still unmatched. Most of the world's power generation is still run by steam power via turbines to this day."] =
+		"蒸氣的力量至今仍無可匹敵，全球大部分電力仍靠蒸氣推動渦輪機產生。",
+	["Essential material for Chair manufacturing."] =
+		"製造椅子的必要材料。",
+	["An alternative to the iron-based electrode, works just as fine when making electronics."] =
+		"鐵基電極的替代品，製造電子產品時效果一樣好。",
+	["The final step in diesel refining before it turns into gasoline.\nRuns quite smooth in engines, I would give it a try!"] =
+		"柴油精煉的最後一步，再往下就是汽油了。\n在引擎中運轉相當順暢，值得一試！",
+	["An Iron & Aluminium based magnet, quite useful for producing Electric Motors!"] =
+		"以鐵和鋁為基底的磁鐵，很適合用來生產電動馬達！",
+	["Just your plain old regular diesel, let's try refining it once more!"] =
+		"就是普通的柴油，再精煉一次看看吧！",
+	["A really unique chemical, used to increase the efficiency of uranium refining."] =
+		"相當獨特的化學品，用於提高鈾的精煉效率。",
+	["Obtained from a mineshaft drill at deep levels.\nFresh from the depths of the earth. This ore holds an incredible amount of energy.\nWith a little processing and a lot of caution, you can make some serious energy with it!"] =
+		"由礦井鑽機在深層開採取得。\n剛從地底深處挖出，蘊含驚人的能量。\n只要稍作加工並格外小心，就能用它產生大量能源！",
+	["Quite dense powder, try compressing it into plates."] =
+		"密度很高的粉末，試著把它壓成板材。",
+	["A liquid with a high concentration of lithium, usually treated with an acid to produce lithium."] =
+		"鋰濃度很高的液體，通常以酸處理來生產鋰。",
+	["A copper wire with a layer of protection.\nBasically what most of the world uses for any sort of electrical work, exposed wires are not fun."] =
+		"多了一層保護的銅線。\n世界上大多數電氣工程用的都是它，裸露的電線可不好玩。",
+	["The first step to refining diesel, still better than crude, but still a long way from ideal."] =
+		"精煉柴油的第一步，比粗製柴油好，但離理想還差得遠。",
+	["As the name may suggest, it is crude form of diesel. Should be refined in Diesel Refineries up to Refined Diesel for optimal usage."] =
+		"顧名思義，就是粗製的柴油。建議用柴油精煉廠一路精煉成精製柴油，以獲得最佳效果。",
+	["Gasoline."] =
+		"汽油。",
+	["Are there more wheels or doors in the world, hmm… Truly one of the questions of mankind.\nAssembled with a Tire Rim and Rubber."] =
+		"世界上是輪子多還是門多呢，嗯……這真是人類的一大難題。\n由輪胎輪圈與橡膠組裝而成。",
+	["Useful chemical produced when burning wood in specific conditions, mainly used in chemical reactions."] =
+		"在特定條件下燃燒木材可得到的實用化學品，主要用於化學反應。",
+	["An ingot of pure aluminium, surprisingly malleable and light."] =
+		"純鋁錠，延展性出奇地好，而且很輕。",
+	["It's water. One of the most universal liquids in Industrialist. Also known as the universal solvent. Most often used as a liquid to transfer heat, thanks to water's high heat capacity. "] =
+		"就是水，《Industrialist》中最通用的液體之一，也被稱為萬用溶劑。由於熱容量高，最常用作傳熱液體。",
+	["Icon does not resemble reality."] =
+		"圖示與實物不符。",
+	["I think Lithium Sulfate needs a shower.\nTry washing it under pressure."] =
+		"我覺得這硫酸鋰該洗個澡了。\n試試用加壓方式清洗它。",
+	["The rod in your reactor responsible for making sure it doesn’t explode.\nDon’t use too few of them, the last time someone done that it ended quite badly."] =
+		"反應爐中負責防止爆炸的棒子。\n別用得太少，上次有人這麼做，下場相當慘烈。",
+	["Boing! Boing! Boing!\nMade from rolling plates into a coil shape, one of the best items to sell early game.\nNot to be confused with the classic speed coils!"] =
+		"咚！咚！咚！\n將板材滾壓成線圈狀製成，是前期最好賣的物品之一。\n別和經典的加速線圈搞混了！",
+	["How does this even make sense?"] =
+		"這到底哪裡合理了？",
+	["One of the few noble gasses, inert.\nReally great in situations where you don’t want the air to react with your compounds."] =
+		"少數的惰性氣體之一，不易起反應。\n很適合用在不希望化合物與空氣反應的場合。",
+	["An iron-graphite based electrode, mainly used for batteries."] =
+		"以鐵和石墨為基底的電極，主要用於電池。",
+	["Also known as coal powder."] =
+		"又名煤粉。",
+	["Waste output from the Logic Assembler from assembling in the wrong order!"] =
+		"邏輯組裝機以錯誤順序組裝時產生的廢料！",
+	["An iron plate. Machined with high precision!"] =
+		"一塊鐵板，經過高精度加工！",
+	["The standard when it comes to fueling your nuclear reactor, just remember to use control rods!\nLasts around 35 hours on average before needing to be replaced."] =
+		"核反應爐的標準燃料，記得搭配控制棒使用！\n平均約可使用 35 小時，之後需更換。",
+	["Obtained at around 7000-8000 meters deep in the Mineshaft Drill."] =
+		"由礦井鑽機在約 7000～8000 公尺深處取得。",
+	["You don’t want to breathe this in!\nA byproduct of burning coal inside the Coal Power Plant."] =
+		"你絕對不會想吸進這個！\n燃煤電廠燃燒煤炭的副產物。",
+	["The element that composes ~80% of the air you breathe. It is inert, but its compounds are really useful."] =
+		"約佔你呼吸空氣 80% 的元素。本身是惰性的，但它的化合物非常有用。",
+	["Tastes kind of like honey but not sweet.\nNot the worst when it comes to sell value."] =
+		"嚐起來有點像蜂蜜，只是不甜。\n以售價來說不算太差。",
+	["Soil rich in valuable elements.\nThe next gold rush starts here."] =
+		"富含珍貴元素的土壤。\n下一波淘金熱就從這裡開始。",
+	["Two harsh compounds form the universal condiment found all over the world, also a great preservative.\nMost food tastes bland without it."] =
+		"兩種刺激性物質結合成全世界通用的調味料，也是絕佳的防腐劑。\n少了它，大多數食物都淡而無味。",
+	["The great neutron absorber, in both solid and liquid form.\nUsed in the production of Control Rods, later to be put in a nuclear reactor."] =
+		"絕佳的中子吸收劑，固態與液態皆然。\n用於生產控制棒，之後裝入核反應爐。",
+	["A plastic bottle filled with water taken straight from the ground.\nSounds like a lawsuit."] =
+		"裝著直接從地下抽上來的水的塑膠瓶。\n聽起來會吃上官司。",
+	["An alloy of carbon and iron.\nReally strong material, used pretty much everywhere in life."] =
+		"碳與鐵的合金。\n非常堅固的材料，生活中幾乎無所不在。",
+	["Aluminium oxide, brittle, unusable for most applications.\nTry crushing it."] =
+		"氧化鋁，質地脆，多數用途都派不上用場。\n試著把它壓碎。",
+	["A mix of plutonium and uranium oxides, try separating them!"] =
+		"鈽與鈾氧化物的混合物，試著把它們分離吧！",
+	["I eat cement. - Noobie"] =
+		"我吃水泥。—— Noobie",
+	["This is where it all starts..."] =
+		"一切都從這裡開始……",
+	["You are now done with the chemistry part!"] =
+		"化學的部分到此結束了！",
+	["A really poisonous greenish-yellow gas.\nMakes acids, also useful for a lot of different chemical reactions.\nCombine it with sodium and you get.. table salt?"] =
+		"毒性很強的黃綠色氣體。\n可製造酸，也適用於許多不同的化學反應。\n和鈉結合就會得到……食鹽？",
+	["A mineshaft drill-head made out of pure iron.\nDecently strong, useful for low depth."] =
+		"以純鐵製成的礦井鑽機鑽頭。\n強度尚可，適合淺層挖掘。",
+	["Copper alongside other random junk. What junk? No idea."] =
+		"銅，外加一些隨機的雜物。什麼雜物？不知道。",
+	["The amazing organic gas fueling your kitchen stove.\t\nThe starting point when it comes to organic chemistry."] =
+		"為你家廚房爐具供應燃料的神奇有機氣體。\n有機化學的起點。",
+	["Nuclear reactor fuel rods if you were on a budget, works for about 2 hours before needing replacement.\nQuite a decent way to make spent fuel."] =
+		"預算有限時的核反應爐燃料棒，約 2 小時就需更換。\n是取得用過燃料的不錯方法。",
+	["An aluminium-rich rock.\nNot to be confused with industrial residue.\nUsually ground up into a fine powder for further processing."] =
+		"富含鋁的岩石。\n別和工業殘渣搞混了。\n通常會磨成細粉再進一步加工。",
+	["NGL stands for Natural Gas Liquids. A mix of ethane, propane, butane and some other hydrocarbons. Useful for plastics. Can also be used as a methane-like fuel, although way less clean due to purity."] =
+		"NGL 是天然氣凝液的縮寫，為乙烷、丙烷、丁烷與其他碳氫化合物的混合物，可用於製造塑膠。也能當作類似甲烷的燃料，但因純度問題，潔淨度差得多。",
+	["Cooled and condensed Methane. Makes transporting Methane (for selling) a whole lot more efficient!"] =
+		"經冷卻凝結的甲烷，讓甲烷的運輸（與出售）更有效率！",
+	["Dehydrated Natural gas.\nAble to be refined further."] =
+		"脫水後的天然氣。\n可進一步精煉。",
+	["The final tier of gold. Melt it and mold it into an Ingot for usable product."] =
+		"黃金的最終等級。將它熔化並鑄造成錠，即可製成可用的產品。",
+	["Natural gas straight from the ground.\nNot that useful in its raw form."] =
+		"直接從地下取得的天然氣。\n未經加工時用處不大。",
+	["The alloy used to make permanent magnets.\nStill magnetic although not being that useful as an ingot."] =
+		"用來製造永久磁鐵的合金。\n雖然仍有磁性，但單純作為錠塊用處不大。",
+	["Uranium hexafluoride, with a really low concentration of strongly fissile Uranium-235.\nGo spin it in a centrifuge."] =
+		"六氟化鈾，其中易裂變的鈾-235 濃度非常低。\n拿去離心機裡轉一轉吧。",
+	["How did you just turn planks into a cube.\nI guess it works?"] =
+		"你是怎麼把木板變成立方體的？\n好吧，能用就好？",
+	["The lowest tier Microchip, there are many more up to 8x64x!"] =
+		"最低等級的微型晶片，往上還有更多等級，最高可達 8x64x！",
+	["Steam after getting condensed back into water, just like the name suggests.\nContains impurities that you want to remove."] =
+		"顧名思義，就是蒸氣凝結後變回的水。\n含有需要去除的雜質。",
+	["Crushed version of Deep Earth Fragment, to be processed further into more usable resources."] =
+		"壓碎後的深層地球碎片，可進一步加工成更實用的資源。",
+	["Documents, your homework, your essays.\nSomehow used when building coal power plants too!"] =
+		"文件、你的作業、你的報告。\n不知為何，蓋燃煤電廠也用得到！",
+	["Destination: The North pole!\nBest method to package a gift, obviously."] =
+		"目的地：北極！\n包裝禮物的最佳方式，這還用說。",
+	["A wooden toy, quite fun!"] =
+		"木製玩具，相當好玩！",
+	["Raw Iron crushed up into a fine powder.\nPretty useless on its own."] =
+		"壓碎成細粉的原鐵。\n單獨使用沒什麼用處。",
+	["A machine part lubricant. Helps stuff move better. Some machines use it as an optional input to increase speed, while others require it for operation."] =
+		"機械零件潤滑劑，讓機件運轉更順暢。部分機器可選擇加入以提升速度，也有機器必須用它才能運作。",
+	["halve it and then halve it again!"] =
+		"切一半，然後再切一半！",
+	["Even more valuable power?"] =
+		"更值錢的電力？",
+	["Unleaded 95 octane rating gasoline.\nThe standard when it comes to commercial gasoline."] =
+		"95 辛烷值的無鉛汽油。\n市售汽油的標準規格。",
+	["Interesting element used for alloys, galvanization, electrodes, and more!"] =
+		"很有意思的元素，可用於合金、鍍鋅、電極等多種用途！",
+	["Fresh timber! You can convert it to Planks."] =
+		"新鮮的木材！可以加工成木板。",
+	["Gold with slight impurities."] =
+		"含有少量雜質的黃金。",
+	["Cooled & condensed Nitrogen."] =
+		"經冷卻凝結的氮。",
+	["A well-cooked clay brick.\nGreat for building homes, bad for your teeth! Don’t throw it at things though."] =
+		"燒製良好的黏土磚。\n蓋房子很棒，對牙齒很糟！也別拿來亂丟東西。",
+	["Really impure gold, so impure in fact you can’t refine it further."] =
+		"純度極低的黃金，低到無法再進一步精煉。",
+	["Raw iron but cleaned extensively, perfect for large scale iron production.\nEfficient smelting 👍."] =
+		"經過徹底清洗的原鐵，非常適合大規模煉鐵。\n高效冶煉 👍。",
+	["Gold with 50% impurities."] =
+		"含有 50% 雜質的黃金。",
+	["Zirconium sponge, used for further zirconium products."] =
+		"海綿鋯，用於製造其他鋯製品。",
+	["Bottled refined diesel, it seems like selling it in a tanker didn’t suit you."] =
+		"瓶裝的精製柴油，看來用油罐車賣不合你的意。",
+	["Great oxidizer and a really strong acid."] =
+		"優秀的氧化劑，也是酸性極強的酸。",
+	["Outflow water of a nuclear reactor.\nDefinitely not a great idea to swim in it."] =
+		"核反應爐排出的水。\n在裡面游泳絕對不是好主意。",
+	["Cinderblocks with rebar added as a bonus.\nQuite a good choice for building stuff that needs extra strength."] =
+		"額外加入鋼筋的空心磚。\n需要更高強度的建築時，是相當好的選擇。",
+	["Water but purified.\nAmazing for scrubbers and when working with chemicals."] =
+		"淨化過的水。\n非常適合空氣洗滌器與化學作業使用。",
+	["Obtained from mineshaft drill at deep levels."] =
+		"由礦井鑽機在深層開採取得。",
+	["A mineshaft drill-head made out of steel.\nReally strong, suitable for medium-high depths."] =
+		"以鋼製成的礦井鑽機鑽頭。\n非常堅固，適合中深層挖掘。",
+	["Mainly used for aggregate and concrete.\nNo, you don’t get flint from it here."] =
+		"主要用於骨料與混凝土。\n不，在這裡挖不到燧石。",
+	["The baseline of a strong acid.\nAlso what your stomach uses to digest food.\nHas a ton of uses, for example neutralizing bases or decreasing the pH."] =
+		"強酸的基準。\n也是你的胃用來消化食物的東西。\n用途極廣，例如中和鹼或降低 pH 值。",
+	["A wire made out of gold.\nQuite significant in all types of electronics."] =
+		"以黃金製成的線材。\n在各類電子產品中都相當重要。",
+	["Uranium hexafluoride, with a slightly higher concentration of strongly fissile Uranium-235.\nCan be processed further."] =
+		"六氟化鈾，其中易裂變的鈾-235 濃度稍高。\n可進一步加工。",
+	["Vinegar, decently weak acid.\nUseful mainly for organic chemistry."] =
+		"也就是醋，屬於弱酸。\n主要用於有機化學。",
+	["Dirt, gravel, sand, all of the above and more mixed together.\nProcess it to seperate each material."] =
+		"泥土、碎石、沙子，以上全部再加上更多東西混在一起。\n加工後可分離出各種材料。",
+	["A brittle, but stable and see-through material.\nGreat for making windows."] =
+		"易碎但穩定的透明材料。\n很適合製作窗戶。",
+	["Molten glass, not really see through at this temperature."] =
+		"熔融的玻璃，在這個溫度下其實不太透明。",
+	["A Copper Ingot squashed down into a flat plate."] =
+		"壓扁成平板的銅錠。",
+	["A lithium-rich rock.\nNeeds strong acids for processing into lithium."] =
+		"富含鋰的岩石。\n需要強酸才能加工成鋰。",
+	["Magnets in a molten form.\nHowever this doesn't attract metals at this temperature."] =
+		"熔融狀態的磁鐵。\n不過在這個溫度下不會吸引金屬。",
+	["A bottle full of filtered water and microplastics."] =
+		"一瓶裝滿過濾水和塑膠微粒的瓶子。",
+	["A plate used for making circuits.\nAlso might be your computer's motherboard."] =
+		"用來製作電路的板材。\n說不定也是你電腦的主機板。",
+	["Quite explosive, watch yourself.\nUsed for making digging materials."] =
+		"爆炸性相當強，請小心。\n用於製造挖掘材料。",
+	["A lithium-ion battery fresh from the assembly, uncharged.\nGo plug it into an outlet or something."] =
+		"剛組裝完成、尚未充電的鋰離子電池。\n去找個插座插上吧。",
+	["Unrefined fossil fuel. Formed over millions of years from buried marine organisms. One of the most vital resources to modern technology. Can be refined into diesel and gasoline (among other products)."] =
+		"未精煉的化石燃料，由埋藏的海洋生物歷經數百萬年形成，是現代科技最重要的資源之一。可精煉成柴油、汽油與其他產品。",
+	["Alumina dust heated up to produce a molten metal.\nWe should try molding this!"] =
+		"氧化鋁粉末加熱後得到的熔融金屬。\n來試著鑄造它吧！",
+	["Compressed nitrogen with a pressure ratio of 1:10."] =
+		"壓縮比 1:10 的壓縮氮氣。",
+	["Crushed up aluminium oxide, let's try smelting it!"] =
+		"壓碎的氧化鋁，來試著冶煉它吧！",
+	["The standard precious element in all of history.\nConducts electricity really well, and is also really malleable.\nWe should totally add a gem to this!"] =
+		"有史以來貴重元素的代表。\n導電性極佳，延展性也很好。\n真該在上面鑲顆寶石！",
+	["Silicon Dioxide is made from this, the struture of modern technology.\nThe rapid growth of electronics is causing a shortage.\nEver ate sand as a kid?"] =
+		"二氧化矽的原料，也是現代科技的根基。\n電子產業的快速成長正造成沙子短缺。\n小時候有吃過沙嗎？",
+	["Gold ore melted down into a liquid.\nJeweler's dream and a nightmare.\nMaybe mold it into something?"] =
+		"熔化成液體的金礦。\n珠寶匠的美夢，也是惡夢。\n也許可以鑄造成什麼？",
+	["This item is HIGHLY radioactive. Do NOT dump and do NOT store it in silos or tanks. Must be disposed of in Underground Waste Facility."] =
+		"此物品具有「高度」放射性。「切勿」傾倒，也「切勿」存放於筒倉或儲槽。必須送至地下廢棄物處理設施處置。",
+	["A type of fuel similar to Coal. Produces extremely hot fires, very useful to smelt ores."] =
+		"類似煤炭的燃料，燃燒溫度極高，非常適合冶煉礦石。",
+	["Combination of Copper Powder and a fuel, smelting this mixture will create more yield for your production."] =
+		"銅粉與燃料的混合物，冶煉它可提高產量。",
+	["Crushed Raw Copper, can be smelt directly or mixed with Coke Fuel for higher copper yield."] =
+		"壓碎的原銅，可直接冶煉，或與焦炭混合以提高銅產量。",
+	["Obtained at around 1000-3000 meters deep in the Mineshaft Drill."] =
+		"由礦井鑽機在約 1000～3000 公尺深處取得。",
+	["A colorless flammable gas, used for plastic production."] =
+		"無色的可燃氣體，用於生產塑膠。",
+	["Raw copper treated with hydrochloric acid to purify most of the impurities."] =
+		"以鹽酸處理、去除大部分雜質的原銅。",
+	["Thinly pressed Steel that is useful for gears and electric motors."] =
+		"壓薄的鋼材，適合製造齒輪與電動馬達。",
+	["A fluid container moulded from Plastic Pellets.\nAh, yes, micro-plastics!"] =
+		"以塑膠粒成型的液體容器。\n啊，對，塑膠微粒！",
+	["Molten form of a Gold-Aluminium alloy that should be solidified."] =
+		"金鋁合金的熔融狀態，需要使其凝固。",
+	["I don’t think that this is a trumpet yet.\nMolten alloy consisting of copper and zinc."] =
+		"我想這還算不上小號。\n由銅和鋅組成的熔融合金。",
+	["Unusable byproducts of many processeses. Entirely unusable. Should be stored or disposed of. Highly polluting! Dumping/burning residue is not a good idea."] =
+		"許多製程產生的廢棄副產物，完全無法利用，應儲存或妥善處置。污染性極高！傾倒或燃燒殘渣都不是好主意。",
+	["A primitive building material for your home."] =
+		"建造家園的原始建材。",
+	["Great choice for insulators, tires, and anything that should be squishy but firm at the same time."] =
+		"絕緣體、輪胎，以及任何需要軟中帶韌的東西，用它就對了。",
+	["Cleaner version of water, not the best but better."] =
+		"比水更乾淨的版本，不是最好，但比較好。",
+	["It is slightly radioactive, so should be stored underground in the Underground Waste Facility."] =
+		"具有輕微放射性，因此應存放於地下廢棄物處理設施。",
+	["Unobtainable."] =
+		"無法取得。",
+	["Currently the most expensive item in the game, which it requires logic to produce.\nDon't try make larger microchips than this, the last person who tried wasted alot of time."] =
+		"目前遊戲中最昂貴的物品，需要運用邏輯才能生產。\n別嘗試製作比它更大的微型晶片，上一個嘗試的人浪費了大把時間。",
+	["A drill head for the Mineshaft Drill, made out of copper. Not very durable."] =
+		"以銅製成的礦井鑽機鑽頭，不太耐用。",
+	["Monoethylene glycol, an essential chemical used for plastic production."] =
+		"單乙二醇，生產塑膠的重要化學品。",
+	["This item is radioactive. Do NOT dump and do NOT store it in silos or tanks. Must be disposed of in Underground Waste Facility or reprocessed into MOX Fuel Rods."] =
+		"此物品具有放射性。「切勿」傾倒，也「切勿」存放於筒倉或儲槽。必須送至地下廢棄物處理設施處置，或再處理成 MOX 燃料棒。",
+	["Fun fact: copper is 100% recyclable. "] =
+		"冷知識：銅可以 100% 回收。",
+	["Power selling??"] =
+		"賣電？？",
+	["The true nothing, how did you find this?"] =
+		"真正的虛無，你是怎麼找到這個的？",
+	["Bright yellow toxic rock used for several different things."] =
+		"亮黃色的有毒岩石，有多種不同用途。",
+	["The backbone of all modern technology, being highly involved in the production of semi-conductors!"] =
+		"所有現代科技的支柱，與半導體生產密不可分！",
+	["Technically a really weak acid, but at the same time, it's really angry…\nVery useful for uranium refining, specifically for manufacturing UF6."] =
+		"嚴格來說是很弱的酸，但同時它也很暴躁……\n對鈾的精煉非常有用，特別是製造 UF6。",
+	["A really strong base, diluted to make a solution.\nGreat for neutralizing acids, or increasing the pH of things."] =
+		"非常強的鹼，稀釋後製成溶液。\n很適合中和酸，或提高物質的 pH 值。",
+	["One of the most common elements on earth. Of course, raw iron is not pure and needs to be refined."] =
+		"地球上最常見的元素之一。當然，原鐵並不純，需要經過精煉。",
+	["Aggregate muncher"] =
+		"骨料大胃王",
+	["The most durable drill in the game, however it is quite difficult to produce in decent quantities."] =
+		"遊戲中最耐用的鑽頭，但要大量生產相當困難。",
+	["No, this is not an actual cake, it's very bad for your health.\nUsed for all the nuclear fuel production though, which is neat."] =
+		"不，這不是真的蛋糕，吃了對健康非常不好。\n不過所有核燃料生產都用得到，這點倒是不錯。",
+	["An extremely hard and dense metal, used for various applications ranging from heavy-duty equipment to medical devices.\nI’ve heard that people used this for war too!"] =
+		"極硬且密度極高的金屬，用途遍及重型設備到醫療器材。\n聽說也有人拿它來打仗！",
+	["A copper-zinc alloy.\nGreat for instruments."] =
+		"銅鋅合金。\n很適合製作樂器。",
+	["A rod made out of steel. Please don’t drop it on the ground."] =
+		"以鋼製成的棒子，請別掉在地上。",
+	["Professional recycler. Very good for nuclear fuel rods!"] =
+		"專業回收達人，非常適合製作核燃料棒！",
+	["A very common element, used for a multitude of recipes.\nAlso extremely critical for survival."] =
+		"非常常見的元素，許多配方都會用到。\n對生存也至關重要。",
+	["oOOoO very floaty, maybe I can fill a balloon with it? 🎈🎈🎈\nVery light and can be used as a good coolant."] =
+		"喔喔喔～輕飄飄的，也許可以拿來灌氣球？🎈🎈🎈\n非常輕，可作為優良的冷卻劑。",
+	["A colorless gas that is useful for fertiliser and chemical processes."] =
+		"無色氣體，適用於肥料與化學製程。",
+	["Blasts a 9 km-deep hole into the ground instantly.\nDangerous? Probably.\nReally cool? Absolutely."] =
+		"瞬間在地上炸出 9 公里深的洞。\n危險嗎？大概吧。\n很酷嗎？那當然。",
+	["Hey, who turned on the AC?\nIt is weakly attracted to magnets and has many use cases, such as an oxidizer and providing high amounts of oxygen."] =
+		"喂，誰開了冷氣？\n它會受磁鐵微弱吸引，用途很多，例如作為氧化劑或提供大量氧氣。",
+	["Is this how you make lime juice?"] =
+		"萊姆汁就是這樣做出來的嗎？",
+	["Uranium hexafluoride, this time with enough Uranium-235 to sensibly fuel a reactor.\nCan be turned into pellets now."] =
+		"六氟化鈾，這次的鈾-235 含量終於足以作為反應爐燃料。\n現在可以製成顆粒了。",
+	["It’s freezing here! Acts as a shield from unwanted reactions since it is an inert gas."] =
+		"這裡好冷！由於是惰性氣體，可隔絕不必要的反應。",
+	["Steam under high pressure, really hot, great for making an absurd amount of power."] =
+		"高壓下的蒸氣，溫度非常高，能產生多到誇張的電力。",
+	["‘How am I supposed to build from a 10mm by 10mm platform’ - No one\n\t‘With galvanized square steel of course’ - Little John\n\tBy combining Zinc Ingot and Steel Ingot, you will get this amazing construction material.\n\tDon’t forget about the screws you borrowed from your aunt!"] =
+		"「我要怎麼在 10mm × 10mm 的平台上蓋房子？」—— 沒人問過\n「當然是用鍍鋅方鋼啊」—— 小約翰\n將鋅和鋼錠結合，就能得到這種神奇的建材。\n別忘了你跟阿姨借的螺絲！",
+	["A cinderblock, perfect for making cheap houses.\nWho decided to build a home inside the Nuclear Power Plant?"] =
+		"空心磚，蓋便宜房子的絕佳選擇。\n是誰決定把家蓋在核能電廠裡的？",
+	["Gold with about 58% impurities."] =
+		"含有約 58% 雜質的黃金。",
+	["Wrap Steel Rods with Insulated Copper Wires, you will have yourself an electromagnet.\nMaybe we can use this to make an Electric Motor."] =
+		"把絕緣銅線纏在鋼棒上，就能做出一個電磁鐵。\n也許可以拿它來製作電動馬達。",
+	["Obtained at around 2500-6000 meters deep in the Mineshaft Drill."] =
+		"由礦井鑽機在約 2500～6000 公尺深處取得。",
 }
 
 -- 2.6 研究樹科技描述（ResearchTree._Tree 全部 142 條，遊戲會以 <stroke>...</stroke> 包裝導致 Roblox 全部漏翻）
@@ -996,6 +1391,10 @@ for k, v in pairs(DETAILED_DESC_ZH) do
 	registerExact(k, v)
 end
 
+for k, v in pairs(ITEM_DESC_ZH) do
+	registerExact(k, v)
+end
+
 for k, v in pairs(RESEARCH_DESC_ZH) do
 	registerExact(k, v)
 end
@@ -1035,6 +1434,24 @@ local function translateDynamic(rawText)
 	for _, rule in ipairs(PREFIX_DESC_RULES) do
 		if norm:sub(1, #rule.prefix) == rule.prefix then
 			return rule.zh
+		end
+	end
+
+	-- 2.2) 機器配方書的說明框：遊戲把首行標題包成 <b>標題</b> 後才顯示
+	local boldHead, boldBody = norm:match("^<b>([^<\n]+)</b>\n(.+)$")
+	if boldHead then
+		local zh = EXACT_MAP[boldHead .. "\n" .. boldBody]
+		if zh then
+			return (zh:gsub("^([^\n]+)", "<b>%1</b>", 1))
+		end
+	end
+
+	-- 2.3) 背包側欄：有進階指南的機器會在說明後附加配方書提示
+	local baseDesc = norm:match('^(.-)%s*<font transparency="0%.45">Full guide in the Recipe Book%.</font>$')
+	if baseDesc then
+		local zh = translateDynamic(baseDesc)
+		if zh then
+			return zh .. '\n\n<font transparency="0.45">完整指南請見配方書。</font>'
 		end
 	end
 
@@ -1146,6 +1563,25 @@ local function translateDynamic(rawText)
 	val = norm:match("^Total power lost: (.+)$")
 	if val then
 		return "累計電力損耗：" .. val
+	end
+
+	val = norm:match("^Tracked for: (.+)$")
+	if val then
+		return "已追蹤：" .. val
+	end
+
+	local scope, powerKind, powerVal = norm:match("^(%a+) Power (%a+): (.+)$")
+	if scope then
+		local scopeZh = ({ Total = "累計", Average = "平均" })[scope]
+		local kindZh = ({ Production = "發電量", Consumption = "耗電量", Lost = "電力損耗" })[powerKind]
+		if scopeZh and kindZh then
+			return scopeZh .. kindZh .. "：" .. powerVal
+		end
+	end
+
+	val = norm:match("^Tier ?(%d+)$")
+	if val then
+		return "等級 " .. val
 	end
 
 	-- 4) 設定頁「Toast Size - XX%」修正（避免被 Roblox 翻成「吐司大小」）
@@ -1396,6 +1832,357 @@ local function restoreAll()
 end
 
 -- ═══════════════════════════════════════════════════════════════
+--  5.5 翻譯 HUD（配方書／背包選取機器或物品時，在右側浮動顯示中英對照與完整指南）
+-- ═══════════════════════════════════════════════════════════════
+
+local Hud = { Enabled = true, Gui = nil, Connections = {} }
+
+do
+	local HUD_NAME = "IndustrialistZhHud"
+	local CARD_W = 340
+	local PAD = 16
+	local POLL_SEC = 0.3
+	local THEME = {
+		bg = Color3.fromRGB(30, 33, 37),
+		gold = Color3.fromRGB(214, 190, 140),
+		cream = Color3.fromRGB(246, 238, 218),
+		text = Color3.fromRGB(228, 230, 234),
+		muted = Color3.fromRGB(150, 156, 166),
+	}
+	local KIND_COLOR = {
+		Info = Color3.fromRGB(70, 170, 185),
+		Warning = Color3.fromRGB(214, 170, 60),
+		Danger = Color3.fromRGB(225, 85, 80),
+	}
+
+	-- 背包側欄不顯示進階指南，這裡依機器列出（值為原文開頭，對應 DETAILED_DESC_ZH 的鍵）
+	local COOLANT = { "Info", "Coolant gasses for cryogenics:" }
+	local COOL_STEPS = { "Info", "Basic guide on cooling gas:" }
+	local MACHINE_GUIDES = {
+		["Boiler"] = {
+			{ "Text", "Also has a heat exchanger mode" }, { "Info", "Water boiling:" },
+			{ "Warning", "Notice:\nFor undisturbed steam" }, { "Info", "Heat exchanger mode:" },
+		},
+		["Electric Water Heater"] = {
+			{ "Text", "Heating water is notoriously" }, { "Info", "Mechanic:\nThe heater tries" },
+		},
+		["Liquid Dump"] = { { "Danger", "WARNING\nDumping liquids" } },
+		["Air Separation Unit"] = { { "Warning", "Notice:\nUsing cold Liquid Nitrogen" } },
+		["Gas Cryogenic Plant"] = { { "Text", "Has an in-built cooler" }, COOLANT, COOL_STEPS },
+		["Gas Compressor"] = { COOLANT, COOL_STEPS, { "Warning", "Power draw shown in recipes" } },
+		["Turbo Expander"] = {
+			{ "Text", "Cold gas is a requirement" }, { "Info", "Mechanic:\nPressurized gas" }, COOLANT, COOL_STEPS,
+		},
+		["Gas Turbine Generator"] = {
+			{ "Text", "Experimentation with designs" }, { "Info", "Working principle" }, { "Info", "Build order" },
+			{ "Warning", "Important\nTurbine shuts off" }, { "Info", "Rough fuel list" }, { "Warning", "Important\nToo many compressors" },
+		},
+		["Modular Turbine Control Room"] = {
+			{ "Text", "Allows you to control a modular" }, { "Info", "Mechanic:\nTurbines are synchronized" },
+			{ "Danger", "WARNING:\nHaving several controllers" },
+		},
+	}
+
+	local hiddenKey, shownKey, shownSig
+	local card, body, titleLabel, subLabel, uiScale
+
+	local function findGuide(prefix)
+		for key, zh in pairs(DETAILED_DESC_ZH) do
+			if key:sub(1, #prefix) == prefix then
+				return zh
+			end
+		end
+		return nil
+	end
+
+	local function make(className, props, parent)
+		local inst = Instance.new(className)
+		for k, v in pairs(props) do
+			inst[k] = v
+		end
+		inst.Parent = parent
+		return inst
+	end
+
+	local function textLabel(props, parent)
+		props.BackgroundTransparency = 1
+		props.AutoLocalize = false
+		props.RichText = true
+		props.TextWrapped = true
+		props.TextXAlignment = Enum.TextXAlignment.Left
+		props.AutomaticSize = Enum.AutomaticSize.Y
+		return make("TextLabel", props, parent)
+	end
+
+	-- 回傳（目前顯示的中文, 遊戲原文）
+	local function readLabel(label)
+		local rec = Engine.Tracked[label]
+		if rec and rec.applied and label.Text == rec.applied then
+			return rec.applied, rec.origText
+		end
+		local raw = label.Text
+		if label.AutoLocalize then
+			local ok, localized = pcall(function()
+				return label.LocalizedText
+			end)
+			if ok and type(localized) == "string" and localized ~= "" then
+				return localized, raw
+			end
+		end
+		return raw, raw
+	end
+
+	local function findPath(root, ...)
+		local node = root
+		for _, name in ipairs({ ... }) do
+			node = node and node:FindFirstChild(name)
+		end
+		return node
+	end
+
+	local function isShown(inst)
+		local node = inst
+		while node and node ~= LocalPlayer do
+			if node:IsA("GuiObject") and not node.Visible then
+				return false
+			elseif node:IsA("LayerCollector") then
+				return node.Enabled
+			end
+			node = node.Parent
+		end
+		return false
+	end
+
+	local function readRecipeBook(pg)
+		local info = findPath(pg, "Recipes", "Frame", "Frame", "Container", "ItemMenu", "InfoDisplay")
+		local nameLabel = findPath(info, "TopContainer", "Data", "DisplayName")
+		local descLabel = findPath(info, "Description")
+		if not nameLabel or not descLabel or not isShown(nameLabel) then
+			return nil
+		end
+		local blocks = {}
+		for _, child in ipairs(info:GetChildren()) do
+			local label = child.Name == "TextForInfo" and child
+				or KIND_COLOR[child.Name] and findPath(child, "Container", "TextForInfo")
+			if label then
+				table.insert(blocks, { kind = child.Name, text = (readLabel(label)), order = child.LayoutOrder })
+			end
+		end
+		table.sort(blocks, function(a, b)
+			return a.order < b.order
+		end)
+		local zh, en = readLabel(nameLabel)
+		return { zh = zh, en = en, desc = (readLabel(descLabel)), blocks = blocks }
+	end
+
+	local function readInventory(pg)
+		local side = findPath(pg, "Inventory", "Frame", "SideFrame")
+		for _, panel in ipairs(side and side:GetChildren() or {}) do
+			local nameLabel = findPath(panel, "ViewportContainer", "TopHolder", "ItemName")
+			local descLabel = findPath(panel, "BottomSectionHolder", "DescriptionHolder", "Description")
+			if nameLabel and descLabel and isShown(nameLabel) then
+				local zh, en = readLabel(nameLabel)
+				local blocks = {}
+				for _, guide in ipairs(MACHINE_GUIDES[en] or {}) do
+					local text = findGuide(guide[2])
+					if text then
+						table.insert(blocks, { kind = guide[1], text = text })
+					end
+				end
+				local desc = readLabel(descLabel)
+				if #blocks > 0 then
+					desc = desc:gsub('%s*<font transparency="0%.45">.-</font>$', "")
+				end
+				return { zh = zh, en = en, desc = desc, blocks = blocks }
+			end
+		end
+		return nil
+	end
+
+	local function render(entry)
+		for _, child in ipairs(body:GetChildren()) do
+			if child:IsA("GuiObject") then
+				child:Destroy()
+			end
+		end
+		titleLabel.Text = entry.zh
+		subLabel.Text = entry.en ~= entry.zh and entry.en or ""
+		textLabel({
+			Size = UDim2.new(1, 0, 0, 0), Text = entry.desc, TextColor3 = THEME.text,
+			Font = Enum.Font.GothamMedium, TextSize = 15, LayoutOrder = 1,
+		}, body)
+		for i, block in ipairs(entry.blocks) do
+			local color = KIND_COLOR[block.kind]
+			local text = block.text
+			if color and not text:find("^<b>") then
+				text = text:gsub("^([^\n]+)\n", "<b>%1</b>\n", 1)
+			end
+			local holder = make("Frame", {
+				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i + 1,
+				BackgroundColor3 = color or THEME.bg, BackgroundTransparency = color and 0.82 or 1, BorderSizePixel = 0,
+			}, body)
+			if color then
+				make("UICorner", { CornerRadius = UDim.new(0, 8) }, holder)
+				make("UIStroke", { Color = color, Transparency = 0.35 }, holder)
+				make("UIPadding", {
+					PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+					PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+				}, holder)
+			end
+			textLabel({
+				Size = UDim2.new(1, 0, 0, 0), Text = text, TextColor3 = THEME.text,
+				Font = Enum.Font.GothamMedium, TextSize = 14,
+			}, holder)
+		end
+		body.CanvasPosition = Vector2.zero
+	end
+
+	-- 卡片高度跟著內容走，超過畫面七成時改為捲動
+	local function fit()
+		local camera = workspace.CurrentCamera
+		if not camera or not card then
+			return
+		end
+		local viewport = camera.ViewportSize
+		uiScale.Scale = math.clamp(viewport.X * 0.21 / CARD_W, 0.7, 1.25)
+		local content = body.UIListLayout.AbsoluteContentSize.Y / uiScale.Scale
+		local height = math.min(content + 4, viewport.Y * 0.7 / uiScale.Scale - 76)
+		body.Size = UDim2.new(1, -PAD * 2, 0, height)
+		card.Size = UDim2.fromOffset(CARD_W, height + 76)
+	end
+
+	local function update()
+		local pg = LocalPlayer:FindFirstChild("PlayerGui")
+		local entry = pg and Hud.Enabled and Engine.Enabled and (readRecipeBook(pg) or readInventory(pg)) or nil
+		if not entry or entry.en == "" or entry.en == "Loading..." then
+			hiddenKey = nil
+			card.Visible = false
+			return
+		end
+		shownKey = entry.en
+		if hiddenKey ~= shownKey then
+			hiddenKey = nil
+		end
+		card.Visible = hiddenKey == nil
+		if not card.Visible then
+			return
+		end
+		local parts = { entry.zh, entry.en, entry.desc }
+		for _, block in ipairs(entry.blocks) do
+			table.insert(parts, block.text)
+		end
+		local sig = table.concat(parts, "\0")
+		if sig ~= shownSig then
+			shownSig = sig
+			render(entry)
+		end
+		fit()
+	end
+
+	local function build()
+		local root = type(gethui) == "function" and gethui() or game:GetService("CoreGui")
+		local old = root:FindFirstChild(HUD_NAME)
+		if old then
+			old:Destroy()
+		end
+		Hud.Gui = make("ScreenGui", {
+			Name = HUD_NAME, ResetOnSpawn = false, IgnoreGuiInset = true,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60,
+		}, root)
+		card = make("Frame", {
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0.17, 0), Size = UDim2.fromOffset(CARD_W, 160),
+			BackgroundColor3 = THEME.bg, BorderSizePixel = 0, Visible = false, Active = true,
+		}, Hud.Gui)
+		uiScale = make("UIScale", {}, card)
+		make("UICorner", { CornerRadius = UDim.new(0, 12) }, card)
+		make("UIStroke", { Color = THEME.gold, Thickness = 1.5 }, card)
+
+		local header = make("Frame", {
+			Size = UDim2.new(1, 0, 0, 62), BackgroundTransparency = 1, Active = true,
+		}, card)
+		titleLabel = make("TextLabel", {
+			Position = UDim2.fromOffset(PAD, 10), Size = UDim2.new(1, -PAD * 2 - 32, 0, 24), BackgroundTransparency = 1,
+			AutoLocalize = false, Text = "", TextColor3 = THEME.cream, Font = Enum.Font.GothamBold, TextSize = 19,
+			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		}, header)
+		subLabel = make("TextLabel", {
+			Position = UDim2.fromOffset(PAD, 34), Size = UDim2.new(1, -PAD * 2 - 32, 0, 18), BackgroundTransparency = 1,
+			AutoLocalize = false, Text = "", TextColor3 = THEME.muted, Font = Enum.Font.GothamMedium, TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		}, header)
+		make("Frame", {
+			Position = UDim2.new(0, PAD, 1, -2), Size = UDim2.new(1, -PAD * 2, 0, 1),
+			BackgroundColor3 = THEME.gold, BackgroundTransparency = 0.5, BorderSizePixel = 0,
+		}, header)
+		local close = make("TextButton", {
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(36, 36),
+			BackgroundTransparency = 1, AutoLocalize = false, Text = "×", TextColor3 = THEME.muted,
+			Font = Enum.Font.GothamBold, TextSize = 26,
+		}, header)
+		body = make("ScrollingFrame", {
+			Position = UDim2.fromOffset(PAD, 68), Size = UDim2.new(1, -PAD * 2, 0, 80), BackgroundTransparency = 1,
+			BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = THEME.gold,
+			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+		}, card)
+		make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, body)
+		-- 讓說明框的外框線不被捲動區裁掉
+		make("UIPadding", {
+			PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2),
+		}, body)
+
+		table.insert(Hud.Connections, close.Activated:Connect(function()
+			hiddenKey = shownKey
+			card.Visible = false
+		end))
+
+		local UserInputService = game:GetService("UserInputService")
+		local dragInput, dragStart, startPos
+		table.insert(Hud.Connections, header.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragInput, dragStart, startPos = input, input.Position, card.Position
+			end
+		end))
+		table.insert(Hud.Connections, UserInputService.InputChanged:Connect(function(input)
+			if dragInput and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+				local delta = input.Position - dragStart
+				card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+			end
+		end))
+		table.insert(Hud.Connections, UserInputService.InputEnded:Connect(function(input)
+			if input == dragInput then
+				dragInput = nil
+			end
+		end))
+	end
+
+	function Hud.Start()
+		build()
+		Hud.Thread = task.spawn(function()
+			while true do
+				update()
+				task.wait(POLL_SEC)
+			end
+		end)
+	end
+
+	function Hud.Stop()
+		if Hud.Thread then
+			task.cancel(Hud.Thread)
+			Hud.Thread = nil
+		end
+		for _, conn in ipairs(Hud.Connections) do
+			conn:Disconnect()
+		end
+		table.clear(Hud.Connections)
+		if Hud.Gui then
+			Hud.Gui:Destroy()
+			Hud.Gui = nil
+		end
+	end
+end
+
+-- ═══════════════════════════════════════════════════════════════
 --  6. 公開 API 與初始化
 -- ═══════════════════════════════════════════════════════════════
 
@@ -1428,8 +2215,14 @@ function API.SetEnabled(enabled)
 	end
 end
 
+-- 開關右側翻譯 HUD（不影響遊戲介面內的漢化）
+function API.SetHud(enabled)
+	Hud.Enabled = (enabled == true)
+end
+
 function API.Unload()
 	Engine.Enabled = false
+	pcall(Hud.Stop)
 	for _, conn in ipairs(Engine.Connections) do
 		pcall(function()
 			conn:Disconnect()
@@ -1510,5 +2303,7 @@ else
 		end
 	end))
 end
+
+task.spawn(Hud.Start)
 
 print("[Industrialist 遊戲漢化] 已啟用（統一詞彙 + 補齊未翻譯 UI／機器／物品／說明）")
